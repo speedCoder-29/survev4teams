@@ -947,8 +947,11 @@ interface Sighting {
  */
 export type SquadStrategy = "loot" | "rotate" | "engage" | "push" | "hold" | "ambush";
 
-/** How a bot plays a push: entry goes straight in, flankers swing around the side, overwatch hangs back. */
-export type SquadRole = "entry" | "flank" | "overwatch";
+/**
+ * How a bot plays a push: entry goes straight in, flankers swing around the side, overwatch hangs back,
+ * support stays behind the fight to pick up whoever goes down (and covers it with smoke).
+ */
+export type SquadRole = "entry" | "flank" | "overwatch" | "support";
 
 export interface SquadPlan {
     strategy: SquadStrategy;
@@ -1099,6 +1102,13 @@ export class SquadComms {
         const g = this.buildGrid(game, v2.sub(min, v2.create(4, 4)), v2.add(max, v2.create(4, 4)), 1, 1.25, st);
         this._under.set(st, g);
         return g;
+    }
+
+    /** A wall came down (we broke into a sealed room): rebuild the grids it was part of. */
+    forgetGridsAt(pos: Vec2) {
+        const inside = (g: UnderGrid) => pos.x > g.min.x && pos.y > g.min.y && pos.x < g.max.x && pos.y < g.max.y;
+        for (const [st, g] of this._under) if (g && inside(g)) this._under.delete(st);
+        for (const [b, g] of this._bldGrids) if (inside(g)) this._bldGrids.delete(b);
     }
 
     private _bldGrids = new Map<Building, UnderGrid>();
@@ -1610,6 +1620,20 @@ function walkLength(from: Vec2, path: Vec2[] | null | undefined, to: Vec2): numb
 /** loot that only adds to what we carry, never swapping out something we hold */
 const STACKING_LOOT = new Set(["ammo", "heal", "boost", "throwable", "scope"]);
 
+/** what a bot might feel, and the emotes that show it */
+const FEELINGS = {
+    proud: ["emote_happyface", "emote_flex", "emote_thumbsup", "emote_joyface", "emote_sunglassface", "emote_gg"],
+    cocky: ["emote_teabag", "emote_dabface", "emote_headshotface"],
+    grief: ["emote_sadface", "emote_sobface", "emote_tombstone"],
+    angry: ["emote_angryface", "emote_sobface", "emote_disappointface"],
+    thanks: ["emote_heart", "emote_thumbsup", "emote_heartface"],
+    happy: ["emote_heartface", "emote_monocleface", "emote_happyface"],
+    bored: ["emote_sleepy", "emote_upsidedownface", "emote_thinkingface"],
+    confused: ["emote_question", "emote_thinkingface"],
+    victory: ["emote_chickendinner", "emote_gg", "emote_dabface"],
+} as const;
+type Feeling = keyof typeof FEELINGS;
+
 /** what we do up on the surface: from a cellar we head out the stairs first */
 const SURFACE_INTENTS = new Set<Intent>(["zone", "gift", "support", "rally", "airdrop", "plan", "hunt"]);
 
@@ -1833,9 +1857,21 @@ class OfflineBot {
     /** when to quickswitch after the last shot (undefined: not this time) */
     quickSwitchAt: number | undefined;
     /** how much this bot cares about looks: some like to change clothes, most don't bother */
-    fashion = Math.random() < 0.4 ? util.random(0.4, 1) : 0;
-    /** what we were wearing when we first looked at the ground: once we've changed, that's it */
+    fashion = Math.random() < 0.85 ? util.random(0.5, 1) : 0;
+    /** what we were wearing when we first looked at the ground */
     spawnOutfit?: string;
+    /** a stone or armoured wall sealing off the container we're after, and when we started on it */
+    breach?: { wall: Obstacle; crate: Obstacle; since: number };
+    /** when to next look for what's left to open in the bunker we're in */
+    bunkerCheckAt = 0;
+    /** the kind of melee we need to break into a sealed room (a sledgehammer for stone), while it lasts */
+    breachNeed?: { stone: boolean; until: number };
+    /** how much this bot shows its feelings with emotes (a few never do) */
+    chatty = Math.random() < 0.15 ? 0 : util.random(0.3, 1);
+    emoteAt = -Infinity;
+    feelTimer = 0;
+    /** what things looked like last tick, to notice what just happened */
+    private mood?: { kills: number; downed: boolean; mates: Player[]; readiness: number; won: boolean };
 
     constructor(
         readonly player: Player,
@@ -1854,6 +1890,10 @@ class OfflineBot {
     update(dt: number) {
         const p = this.player;
         if (p.dead || p.disconnected) return;
+        if ((this.feelTimer -= dt) <= 0) {
+            this.feelTimer = 0.25;
+            this.feel();
+        }
 
         // something just happened (we got hit, our target died): think again soon instead of waiting
         // for the next decision; how soon depends on the level's reaction time
@@ -2565,7 +2605,9 @@ class OfflineBot {
         if (prev && revivers.get(prev) === p) revivers.delete(prev);
         if (!this.skill.revives || !this.game.isTeamMode || p.downed) return;
         const faction = this.game.map.factionMode;
-        const range = (faction ? 32 : 26) + this.skill.level * 3;
+        // picking people up is the support's job: it goes further for it and takes over from others
+        const medic = this.role === "support" && !!this.plan;
+        const range = (faction ? 32 : 26) + this.skill.level * 3 + (medic ? 12 : 0);
         let best: Player | undefined;
         let bestScore = Infinity;
         for (const other of this.game.playerBarn.livingPlayers) {
@@ -2577,7 +2619,10 @@ class OfflineBot {
             if (d > range) continue;
             // another bot already on its way: leave it to them unless we're a lot closer
             const claim = revivers.get(other);
-            if (claim && claim !== p && !claim.dead && !claim.downed && v2.distance(claim.pos, other.pos) < d + 5) {
+            if (
+                claim && claim !== p && !claim.dead && !claim.downed
+                && v2.distance(claim.pos, other.pos) < d + (medic ? -6 : 5)
+            ) {
                 continue;
             }
             // squadmates first in faction games, and whoever is bleeding out fastest
@@ -2668,12 +2713,20 @@ class OfflineBot {
             }
             case "outfit": {
                 // most outfits are cosmetic; a ghillie suit hides us in bushes and grass
-                if (!this.skill.smartLoot || p.outfit === loot.type) return 0;
+                if (p.outfit === loot.type) return 0;
                 if (loot.type.toLowerCase().includes("ghillie")) return 14;
+                if (p.outfit.toLowerCase().includes("ghillie")) return 0;
+                // each bot has its own taste: it changes into something it likes clearly better than what it
+                // has on (so it never swaps back and forth)
+                // (whatever we spawned in, we're a bit tired of)
                 this.spawnOutfit ??= p.outfit;
-                // a fashionable bot grabs one it walks past (once), never worth a detour or a fight
-                if (!this.fashion || p.outfit !== this.spawnOutfit) return 0;
-                return 6 + this.fashion * 8;
+                if (loot.type === this.spawnOutfit) return 0;
+                const worn = this.liking(p.outfit) * (p.outfit === this.spawnOutfit ? 0.5 : 1);
+                const gain = this.liking(loot.type) - worn;
+                if (!this.fashion || gain < 0.05) return 0;
+                // grabbed in passing (it's an instant swap), not worth a long detour
+                const near = v2.distance(p.pos, loot.pos) < 11 && util.sameLayer(p.layer, loot.layer);
+                return (near ? 14 : 4) + gain * this.fashion * 10;
             }
             case "throwable": {
                 if (!hasRoom(loot.type)) return 0;
@@ -2690,6 +2743,14 @@ class OfflineBot {
                 const pierce = (t: string) =>
                     !!(GameObjectDefs.typeToDefSafe(t) as MeleeDef | undefined)?.armorPiercing;
                 const opens = pierce(loot.type) && !pierce(cur) ? 14 : 0;
+                // the tool for a sealed room we want into (the barn basement's stone wall)
+                const need = this.breachNeed;
+                if (
+                    need && need.until > this.comms.time && this.pierces(loot.type, need.stone)
+                    && !this.pierces(cur, need.stone)
+                ) {
+                    return 45;
+                }
                 if (gain > 8) return Math.min(10 + gain / 4, 35) + opens;
                 return gain > -5 ? opens : 0;
             }
@@ -2950,11 +3011,12 @@ class OfflineBot {
 
         // nothing within the usual reach: look much further out (across the map if need be) rather than wander
         // about at random. Last of all, help out in a building someone else is already on
-        let best: Obstacle | undefined;
+        // down in a bunker or cellar: finish it before heading back up (it's a long way back down)
+        let best = this.bunkerLeft(cur);
         const near = sk.crateRange * 2.2 + 10;
         for (const [range, share] of [[near, false], [near * 2.5, false]] as const) {
-            best = this.bestExplore(range, cur, share);
             if (best) break;
+            best = this.bestExplore(range, cur, share);
         }
         if (best !== cur) {
             release();
@@ -2963,6 +3025,33 @@ class OfflineBot {
                 comms.exploring.set(best.__id, p);
             }
         }
+    }
+
+    /** Down in a bunker: its nearest unopened container (by the walk there) out past crate reach, if any. */
+    bunkerLeft(cur: Obstacle | undefined): Obstacle | undefined {
+        const p = this.player;
+        const site = this.bunkerSite();
+        if (!site) return undefined;
+        const min = v2.add(site.pos, site.bounds.min);
+        const max = v2.add(site.pos, site.bounds.max);
+        let best: Obstacle | undefined;
+        let bestScore = -Infinity;
+        for (const o of this.game.grid.intersectCollider(collider.createAabb(min, max))) {
+            if (o.__type !== ObjectType.Obstacle || o.dead || !util.sameLayer(o.layer, p.layer)) continue;
+            if (this.ignored.has(o.__id) || !this.isContainer(o) || this.isOthersCrate(o)) continue;
+            const claimer = this.comms.exploring.get(o.__id);
+            if (claimer && claimer !== p && !claimer.dead) continue;
+            if (this.zoneUnsafe(o.pos)) continue;
+            // the walk there through the bunker's corridors (behind a locked door: a lot further, see lockFor)
+            const path = this.comms.underPath(this.game, p.pos, o.pos);
+            const d = path ? walkLength(p.pos, path, o.pos) : v2.distance(p.pos, o.pos) + (path === null ? 40 : 0);
+            const score = -d + this.containerBonus(o) + (o === cur ? 6 : 0);
+            if (score > bestScore) {
+                bestScore = score;
+                best = o;
+            }
+        }
+        return best;
     }
 
     /** The most promising unclaimed loot container within `range` that's not already within crate reach. */
@@ -3254,6 +3343,42 @@ class OfflineBot {
         return pos.x > min.x && pos.x < max.x && pos.y > min.y && pos.y < max.y;
     }
 
+    /** Whether a melee breaks stone-plated (or else armour-plated) obstacles. */
+    pierces(melee: string, stone: boolean): boolean {
+        const def = GameObjectDefs.typeToDefSafe(melee) as MeleeDef | undefined;
+        return !!(stone ? def?.stonePiercing : def?.armorPiercing);
+    }
+
+    /** A stone or armoured wall sealing off a container (only a hammer or an axe breaks it), nearest us first. */
+    breachFor(o: Obstacle): Obstacle | undefined {
+        const p = this.player;
+        let best: Obstacle | undefined;
+        let bestScore = Infinity;
+        for (const w of this.game.grid.intersectCollider(collider.createCircle(o.pos, 14))) {
+            if (w.__type !== ObjectType.Obstacle || w.dead || !w.isWall || !w.destructible || w.isDoor) continue;
+            if (!util.sameLayer(w.layer, o.layer) || w.health > 400) continue;
+            const def = obstacleDef(w);
+            if (!def?.stonePlated && !def?.armorPlated) continue;
+            const score = v2.distance(w.pos, o.pos) + v2.distance(w.pos, p.pos) * 0.5;
+            if (score < bestScore) {
+                bestScore = score;
+                best = w;
+            }
+        }
+        return best;
+    }
+
+    /** A melee lying about that breaks that wall, if there's one close enough to fetch. */
+    breakerNear(wall: Obstacle): Loot | undefined {
+        const p = this.player;
+        const stone = !!obstacleDef(wall)?.stonePlated;
+        for (const o of this.game.grid.intersectCollider(collider.createCircle(p.pos, 40))) {
+            if (o.__type !== ObjectType.Loot || o.destroyed || !util.sameLayer(o.layer, p.layer)) continue;
+            if (this.pierces(o.type, stone)) return o;
+        }
+        return undefined;
+    }
+
     /** A building (this container's own, or one around it) where pressing something opens the way to it. */
     lockFor(o: Obstacle): Building | undefined {
         const own = o.parentBuilding;
@@ -3482,10 +3607,12 @@ class OfflineBot {
                     if (this.role === "entry") {
                         ideal = !this.pushGo ? Math.max(ideal, 16) : isShotgun ? 5 : Math.min(ideal, 10);
                     } else if (this.role === "overwatch") ideal = Math.max(ideal, 24);
+                    else if (this.role === "support") ideal = Math.max(ideal, 17);
                 } else if (plan?.strategy === "engage") {
                     // trading shots: same shape, less committed
                     if (this.role === "entry") ideal = isShotgun ? 6 : Math.min(ideal, 13);
                     else if (this.role === "overwatch") ideal = Math.max(ideal, 24);
+                    else if (this.role === "support") ideal = Math.max(ideal, 15);
                 }
                 // a scoped long gun: hang back and fight from as far as the scope lets us see
                 if (!isShotgun && weapDef.fireMode === "single" && this.zoomMul() > 1.2) {
@@ -3705,7 +3832,41 @@ class OfflineBot {
                 step = undefined;
             }
             if (!step) this.lockBld = undefined;
-            const hit = step ? undefined : this.smash(this.crateTarget);
+            // sealed off by a stone (or armoured) wall: break through with the right melee, or go fetch one
+            if (!step && !this.breach && (this.goalWalledOff || stalled)) {
+                const wall = this.breachFor(this.crateTarget);
+                if (wall) this.breach = { wall, crate: this.crateTarget, since: now };
+            }
+            const br = this.breach;
+            if (br && (br.wall.dead || br.crate !== this.crateTarget || now - br.since > 25)) {
+                if (br.wall.dead) this.comms.forgetGridsAt(br.wall.pos);
+                else if (br.crate === this.crateTarget) this.ignored.add(this.crateTarget.__id);
+                this.breach = undefined;
+            }
+            let breaching = false;
+            if (!step && this.breach) {
+                const wall = this.breach.wall;
+                const stone = !!obstacleDef(wall)?.stonePlated;
+                if (this.pierces(p.weapons[WeaponSlot.Melee].type, stone)) {
+                    breaching = true;
+                    const wh = this.smash(wall);
+                    if (wh) aim = wh.aim;
+                    move = wh?.move ?? this.moveTo(this.standPoint(wall) ?? wall.pos, dt);
+                } else if (this.breakerNear(wall)) {
+                    // the pickup logic fetches it (see lootValue's melee case); the crate waits
+                    this.breachNeed = { stone, until: now + 20 };
+                    breaching = true;
+                    move = v2.create(0, 0);
+                } else {
+                    this.breach = undefined;
+                }
+                if (breaching) {
+                    this.crateTimer = Math.min(this.crateTimer, 8);
+                    this.deadEndTime = 0;
+                    this.crateStall.time = 0;
+                }
+            }
+            const hit = step || breaching ? undefined : this.smash(this.crateTarget);
             const stand = this.crateStand ?? this.crateTarget.pos;
             if (step) {
                 // no giving up while the door is opening: it takes a few seconds
@@ -3714,6 +3875,8 @@ class OfflineBot {
                 this.deadEndTime = 0;
                 if (step === "wait") move = this.moveTo(stand, dt);
                 else move = this.pressButton(step, dt);
+            } else if (breaching) {
+                // (moving/smashing set above)
             } else if (hit) {
                 aim = hit.aim;
                 // pressed up against it but every swing lands on a wall: don't spend long on it
@@ -3762,6 +3925,18 @@ class OfflineBot {
             }
         }
         // down in a cellar/bunker with business up top (the zone, a hunt, nothing left to loot): out the stairs
+        // (nothing in reach to do down here, but the bunker still has unopened containers further in: go on)
+        if (
+            (p.layer & 1) === 1 && intent === "wander" && !this.exploreTarget && this.skill.smartLoot
+            && now >= this.bunkerCheckAt
+        ) {
+            this.bunkerCheckAt = now + 1;
+            const left = this.bunkerLeft(undefined);
+            if (left) {
+                this.exploreTarget = left;
+                this.comms.exploring.set(left.__id, p);
+            }
+        }
         if (
             (p.layer & 1) === 1
             && (SURFACE_INTENTS.has(intent) || (intent === "wander" && !this.exploreTarget))
@@ -3786,16 +3961,26 @@ class OfflineBot {
             if (coverAim) aim = coverAim;
         }
 
-        if (reviving) move = v2.create(0, 0);
+        // reviving: keep moving (a sitting duck is easy to hit) but stay well inside revive range
+        const patient = reviving && !p.downed && p.action.targetId && p.playerBeingRevived?.__id === p.action.targetId
+            ? p.playerBeingRevived
+            : undefined;
+        if (reviving) move = patient ? this.reviveMove(patient, target) : v2.create(0, 0);
+        // a dodge mustn't take us out of range of the teammate we're picking up
+        const inReach = (dir: Vec2) =>
+            !patient
+            || v2.distance(v2.add(p.pos, v2.mul(v2.normalizeSafe(dir, v2.create(0, 0)), 1.2)), patient.pos) < 4;
 
         // run from grenades about to go off
-        if (this.fleeTimer > 0 && this.fleeDir && !reviving) {
-            move = v2.add(v2.mul(this.fleeDir, 2), v2.mul(move, 0.3));
+        if (this.fleeTimer > 0 && this.fleeDir) {
+            const flee = v2.add(v2.mul(this.fleeDir, 2), v2.mul(move, 0.3));
+            if (inReach(flee)) move = flee;
         }
 
         // bullet dodge overrides the planned movement for a moment
-        if (this.dodgeTimer > 0 && this.dodgeDir && !reviving) {
-            move = v2.add(v2.mul(this.dodgeDir, 1.5), v2.mul(move, 0.4));
+        if (this.dodgeTimer > 0 && this.dodgeDir) {
+            const dodge = v2.add(v2.mul(this.dodgeDir, 1.5), v2.mul(move, 0.4));
+            if (inReach(dodge)) move = dodge;
         }
 
         if (this.unstuckTimer > 0) {
@@ -3815,6 +4000,30 @@ class OfflineBot {
         this.aimDir = rotateTowards(this.aimDir, this.desiredAim, turn);
         this.updateThrow(dt);
         this.updateSpecialShot();
+    }
+
+    /**
+     * Where to go while picking a teammate up (moving is allowed, out past revive range cancels it): with an
+     * enemy in sight, between them and the teammate, strafing; otherwise circling slowly around them.
+     */
+    reviveMove(patient: Player, target: Player | undefined): Vec2 {
+        const p = this.player;
+        const t = this.comms.time + (p.__id % 7);
+        const d = v2.distance(p.pos, patient.pos);
+        // drifting out: straight back in
+        if (d > 3.3) return v2.normalizeSafe(v2.sub(patient.pos, p.pos), v2.create(0, 0));
+        let spot: Vec2;
+        if (target && this.targetVisible) {
+            // body-block: our side facing them, sidestepping back and forth
+            const toThreat = v2.normalizeSafe(v2.sub(target.pos, patient.pos), v2.create(1, 0));
+            const side = v2.perp(toThreat);
+            spot = v2.add(v2.add(patient.pos, v2.mul(toThreat, 2)), v2.mul(side, Math.sin(t * 2.6) * 1.3));
+        } else {
+            const ang = t * 0.7;
+            spot = v2.add(patient.pos, v2.create(Math.cos(ang) * 2.2, Math.sin(ang) * 2.2));
+        }
+        const to = v2.sub(spot, p.pos);
+        return v2.length(to) < 0.3 ? v2.create(0, 0) : v2.normalizeSafe(to, v2.create(0, 0));
     }
 
     // ------------------------------------------------------------------
@@ -4010,6 +4219,20 @@ class OfflineBot {
             sides.set(entry, 0);
             pool = pool.filter((m) => m !== entry);
         }
+        // support (a squad of three or more): the one carrying the most heals and smoke, weakest gun
+        if (pool.length >= 2) {
+            const medic = pickBest(pool, (m) => {
+                const inv = m.invManager;
+                const kit = inv.get("healthkit") * 3 + inv.get("bandage") / 3 + inv.get("soda") + inv.get("painkiller")
+                    + inv.get("smoke") * 2;
+                return ((kit + 2) / (dpsAt(m, 15) + 30)) * kept(m, "support");
+            });
+            if (medic) {
+                roles.set(medic, "support");
+                sides.set(medic, 0);
+                pool = pool.filter((m) => m !== medic);
+            }
+        }
         // overwatch: a gun that's better at range than up close
         const watch = pickBest(pool, (m) => {
             const far = dpsAt(m, 30);
@@ -4079,9 +4302,17 @@ class OfflineBot {
         switch (plan.strategy) {
             case "rotate": {
                 // spread out a little side by side instead of walking in a single file
+                // in formation: entry leads, support trails, flankers on the wings
                 const toSpot = v2.normalizeSafe(v2.sub(plan.pos, p.pos), v2.create(1, 0));
-                const slot = ((p.__id % 3) - 1) * 4;
-                const goal = v2.add(plan.pos, v2.mul(v2.perp(toSpot), slot));
+                const slot = this.role === "flank" ? (this.planSide || 1) * 5 : ((p.__id % 3) - 1) * 2;
+                const ahead = this.role === "entry"
+                    ? 5
+                    : this.role === "support"
+                    ? -6
+                    : this.role === "overwatch"
+                    ? -3
+                    : 0;
+                const goal = v2.add(plan.pos, v2.add(v2.mul(v2.perp(toSpot), slot), v2.mul(toSpot, ahead)));
                 if (v2.distance(goal, p.pos) > 6) this.planGoal = goal;
                 break;
             }
@@ -4110,7 +4341,10 @@ class OfflineBot {
                 // form up beside and behind the anchor, away from the threat, rather than standing in front of it
                 const away = v2.normalizeSafe(v2.sub(anchor.pos, plan.threat ?? anchor.pos), v2.create(1, 0));
                 const spread = this.planSide || ((p.__id % 3) - 1) || 1;
-                const goal = v2.add(anchor.pos, v2.mul(v2.rotate(away, spread * 1.1), 4));
+                // support right behind the anchor, ready to pick them up
+                const goal = this.role === "support"
+                    ? v2.add(anchor.pos, v2.mul(away, 3))
+                    : v2.add(anchor.pos, v2.mul(v2.rotate(away, spread * 1.1), 4));
                 if (v2.distance(goal, p.pos) > 3) this.planGoal = goal;
                 break;
             }
@@ -4141,6 +4375,9 @@ class OfflineBot {
             case "overwatch":
                 // stay back with the long gun, on our side of them
                 return v2.add(tpos, v2.mul(back, 26));
+            case "support":
+                // behind the squad, close enough to reach anyone who goes down
+                return v2.add(tpos, v2.mul(back, 20));
             case "flank":
                 // swing around the side so they get shot from two directions
                 return v2.add(tpos, v2.mul(v2.rotate(back, (this.planSide || 1) * 1.2), 14));
@@ -4154,6 +4391,68 @@ class OfflineBot {
     // ------------------------------------------------------------------
     // Teamwork: pings, calls, sightings, following, gifting
     // ------------------------------------------------------------------
+
+    /** How much this bot likes an outfit (0-1): its own fixed taste. */
+    liking(type: string): number {
+        let h = 2166136261 ^ this.player.__id;
+        for (let i = 0; i < type.length; i++) h = Math.imul(h ^ type.charCodeAt(i), 16777619);
+        h = Math.imul(h ^ (h >>> 15), 2246822507);
+        return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+    }
+
+    /** Shows a feeling with an emote now and then: chattier bots more often, never twice in a few seconds. */
+    express(feeling: Feeling, chance = 1) {
+        const now = this.comms.time;
+        if (!this.chatty || now - this.emoteAt < 5 / this.chatty) return;
+        if (Math.random() > chance * (0.4 + this.chatty * 0.6)) return;
+        const list = FEELINGS[feeling];
+        this.emoteAt = now;
+        this.game.playerBarn.addEmote(list[Math.floor(Math.random() * list.length)], this.player.__id);
+    }
+
+    /** Notices what just happened to us and the squad (a kill, getting downed or picked up, a teammate lost). */
+    feel() {
+        const p = this.player;
+        const now = this.comms.time;
+        const mates = this.game.isTeamMode
+            ? this.game.playerBarn.players.filter((o) => o !== p && o.groupId === p.groupId)
+            : [];
+        const alive = this.game.playerBarn.livingPlayers;
+        const won = alive.length > 0 && alive.every((o) => o === p || (this.game.isTeamMode && o.teamId === p.teamId));
+        const m = this.mood;
+        this.mood = {
+            kills: p.kills,
+            downed: p.downed,
+            mates: mates.filter((o) => !o.dead),
+            readiness: this.readiness,
+            won,
+        };
+        if (!m) return;
+        if (won && !m.won && alive.length < this.comms.peakPlayers) {
+            this.emoteAt = -Infinity;
+            this.express("victory", 2);
+        } else if (p.kills > m.kills) {
+            // rubbing it in is for the cocky few
+            this.express(Math.random() < 0.15 * this.chatty ? "cocky" : "proud", 0.8);
+        } else if (p.downed && !m.downed) {
+            this.express("angry", 0.6);
+        } else if (!p.downed && m.downed) {
+            this.express("thanks", 0.9);
+        } else if (m.mates.some((o) => o.dead)) {
+            this.express("grief", 0.8);
+        } else if (this.readiness > m.readiness + 0.12 && this.readiness > 0.5) {
+            // a big upgrade (a good gun, level 3 armour)
+            this.express("happy", 0.35);
+        } else if (p.health < this.lastTickHealth - 4 && !this.target && now - this.lastThreatAt > 3) {
+            // shot by someone we can't see
+            this.express("confused", 0.25);
+        } else if (
+            now > 90 && now - Math.max(this.lastThreatAt, 0) > 60 && now - this.emoteAt > 90 && Math.random() < 0.001
+        ) {
+            // nothing's happened for ages
+            this.express("bored", 0.5);
+        }
+    }
 
     groupmates(): Player[] {
         const p = this.player;
