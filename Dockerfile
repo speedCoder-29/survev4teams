@@ -2,7 +2,8 @@
 # Designed for hosts that expose one port (Render, Koyeb, Railway, ...).
 # The client is hosted separately (e.g. on Vercel), see HOSTING.md.
 
-FROM node:22-bookworm-slim
+# Debian 13 (trixie): uWebSockets.js needs glibc >= 2.38, bookworm only has 2.36
+FROM node:22-trixie-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends nginx gettext-base ca-certificates git \
