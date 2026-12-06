@@ -73,7 +73,49 @@ const BOT_NAMES = [
     "Flint",
     "Gale",
     "Ivy",
+    "Dess",
+    "FBI agent",
+    // the odder ones
+    "Gerald",
+    "Toaster",
+    "Mothman",
+    "Grandma",
+    "Kevin from HR",
+    "Tax Evader",
+    "Goose",
+    "Crouton",
+    "Lil Timmy",
+    "Pickle",
+    "Waffles",
+    "Sock",
+    "Barnacle",
+    "Doug",
+    "Sir Loots-a-lot",
+    "Tofu",
+    "Wet Sock",
+    "Unpaid Intern",
+    "Gravy",
+    "Mr. Whiskers",
+    "Bush Camper",
+    "Lag",
+    "404",
+    "AFK",
+    "Noodle",
+    "Clippy",
+    "Bean",
+    "Dave",
+    "Shrek Fan",
+    "Pigeon",
+    "Professor",
+    "Mayo",
+    "Swamp Thing",
+    "Bigfoot",
+    "Nugget",
+    "Gremlin",
 ];
+
+/** Turns up about once in 5000 bots (in roughly 1 full game in 60). */
+const RARE_BOT_NAME = "poop";
 
 const outfits = Object.keys(OutfitDefs).filter((o) => UnlockDefs.unlock_default.unlocks.includes(o));
 const melees = Object.keys(MeleeDefs).filter((m) => UnlockDefs.unlock_default.unlocks.includes(m));
@@ -498,8 +540,9 @@ function isBreakable(o: Obstacle): boolean {
     if (o.dead || !o.destructible || o.isDoor || o.isButton) return false;
     const def = obstacleDef(o);
     if (!def || def.explosion || def.armorPlated || def.stonePlated) return false;
-    // trees and walls take ages to punch through; walking around is faster
-    if (o.isTree || o.isWall) return false;
+    // trees and walls take ages to punch through; walking around is faster. Thin glass is the exception
+    // (a bunker's glass partition goes in a few swings, and is often the only way through)
+    if (o.isTree || (o.isWall && o.health > 100)) return false;
     // breaks into something that still blocks the way (a window leaves its frame): no point smashing through
     if (def.destroyType) {
         const after = MapObjectDefs.typeToDefSafe(def.destroyType) as ObstacleDef | undefined;
@@ -525,7 +568,7 @@ function isLootContainerFor(o: Obstacle, melee: MeleeDef | undefined): boolean {
 
 /** Breakable obstacles that drop loot when destroyed. */
 /** What a loot drop counts as, for weighing up containers. */
-type LootKind = "guns" | "ammo" | "scopes" | "armor" | "packs" | "medical" | "throwables" | "other";
+type LootKind = "guns" | "ammo" | "scopes" | "armor" | "packs" | "medical" | "throwables" | "melee" | "other";
 
 const ITEM_KIND: Record<string, LootKind> = {
     gun: "guns",
@@ -537,6 +580,7 @@ const ITEM_KIND: Record<string, LootKind> = {
     heal: "medical",
     boost: "medical",
     throwable: "throwables",
+    melee: "melee",
 };
 
 const containerProfiles = new WeakMap<object, Map<string, Partial<Record<LootKind, number>>>>();
@@ -1575,6 +1619,9 @@ class OfflineBot {
     zoneRun = false;
     /** last planPath couldn't reach a goal that was inside the search grid */
     goalWalledOff = false;
+    /** how close we've got to the container we're heading for, and for how long we've got no closer */
+    crateStall = { id: -1, closest: Infinity, time: 0 };
+    private siteCache: { at: number; site: Structure | undefined } = { at: -1, site: undefined };
     /** how long we've been at the end of a path that doesn't reach the goal */
     deadEndTime = 0;
     /** which way steer() last slid around an obstacle, and when */
@@ -2603,7 +2650,7 @@ class OfflineBot {
             && (this.crateTarget.dead
                 || this.isOthersCrate(this.crateTarget)
                 || this.zoneUnsafe(this.crateTarget.pos)
-                || v2.distance(p.pos, this.crateTarget.pos) > crateRange + 8)
+                || (v2.distance(p.pos, this.crateTarget.pos) > crateRange + 8 && !this.isPrize(this.crateTarget)))
         ) {
             this.crateTarget = undefined;
         }
@@ -2622,6 +2669,7 @@ class OfflineBot {
         let bestCrate: Obstacle | undefined;
         let bestCrateScore = this.crateTarget
             ? this.scoreCrate(this.crateTarget, noGun) + placeScore(this.crateTarget) + (committed ? 25 : 5)
+                + (this.isPrize(this.crateTarget) ? v2.distance(p.pos, this.crateTarget.pos) * 1.2 : 0)
             : -Infinity;
         for (const o of objs) {
             if (o.__type !== ObjectType.Obstacle || o === this.crateTarget) continue;
@@ -2635,6 +2683,22 @@ class OfflineBot {
             if (score <= bestCrateScore) continue;
             bestCrateScore = score;
             bestCrate = o;
+        }
+        // down in a bunker: its best container (the vault case, behind the puzzle doors) is worth the trek
+        // through the whole bunker, so the walk counts for much less than usual
+        const site = this.bunkerSite();
+        if (site && !committed) {
+            const min = v2.add(site.pos, site.bounds.min);
+            const max = v2.add(site.pos, site.bounds.max);
+            for (const o of this.game.grid.intersectCollider(collider.createAabb(min, max))) {
+                if (o.__type !== ObjectType.Obstacle || o === this.crateTarget || o.dead) continue;
+                if (!util.sameLayer(o.layer, p.layer) || this.ignored.has(o.__id) || !this.isPrize(o)) continue;
+                if (this.isOthersCrate(o) || this.zoneUnsafe(o.pos)) continue;
+                const score = this.scoreCrate(o, noGun) + v2.distance(p.pos, o.pos) * 1.2 + placeScore(o);
+                if (score <= bestCrateScore) continue;
+                bestCrateScore = score;
+                bestCrate = o;
+            }
         }
         if (bestCrate) {
             // nowhere to stand and hit it from (walled in, behind glass...): don't even try
@@ -2896,6 +2960,39 @@ class OfflineBot {
         return this.scoreCrate(o, noGun) - this.scoreCrate({ ...o, type: "crate_01" } as Obstacle, noGun);
     }
 
+    /** The bunker we're down in, if any. */
+    bunkerSite(): Structure | undefined {
+        const p = this.player;
+        const now = this.comms.time;
+        if (this.siteCache.at === now) return this.siteCache.site;
+        let site: Structure | undefined;
+        if (p.layer === 1) {
+            for (const st of this.game.map.structures) {
+                const min = v2.add(st.pos, st.bounds.min);
+                const max = v2.add(st.pos, st.bounds.max);
+                if (p.pos.x > min.x && p.pos.x < max.x && p.pos.y > min.y && p.pos.y < max.y) {
+                    site = st;
+                    break;
+                }
+            }
+        }
+        this.siteCache = { at: now, site };
+        return site;
+    }
+
+    /** A bunker's big container (a chest-sized haul or more), worth crossing the bunker for. */
+    isPrize(o: Obstacle): boolean {
+        const site = this.bunkerSite();
+        const b = o.parentBuilding;
+        if (!site || !b || (b.parentStructure ?? b.parentBuilding?.parentStructure) !== site) return false;
+        if (!this.isContainer(o)) return false;
+        let items = 0;
+        for (const [kind, n] of Object.entries(containerProfile(this.game.map.mapDef.lootTable, o.type))) {
+            if (kind !== "ammo" && kind !== "other") items += n;
+        }
+        return items >= 2;
+    }
+
     /** How much we want each kind of loot right now (for weighing up containers). */
     lootNeeds(noGun: boolean): Record<LootKind, number> {
         const p = this.player;
@@ -2903,6 +3000,8 @@ class OfflineBot {
         const freeSlot = GUN_SLOTS.some((s) => !gunDef(p.weapons[s].type));
         const armorTier = p.getGearLevel(p.helmet) + p.getGearLevel(p.chest);
         const heals = inv.get("healthkit") * 3 + inv.get("bandage") / 2 + inv.get("soda") / 2 + inv.get("painkiller");
+        const cur = p.weapons[WeaponSlot.Melee].type;
+        const pierces = !!(GameObjectDefs.typeToDefSafe(cur) as MeleeDef | undefined)?.armorPiercing;
         return {
             guns: noGun ? 100 : freeSlot ? 40 : 15,
             armor: armorTier >= 6 ? 4 : armorTier >= 4 ? 15 : 28,
@@ -2911,6 +3010,9 @@ class OfflineBot {
             scopes: 10,
             throwables: this.skill.throwsGrenades ? 10 : 3,
             ammo: noGun ? 3 : 12,
+            // a real melee (from a melee crate, say) beats fists in a brawl, opens crates faster and, if it's an
+            // axe, opens the armored ones too
+            melee: cur === "fists" ? 24 : pierces ? 3 : 12,
             other: 2,
         };
     }
@@ -2942,7 +3044,21 @@ class OfflineBot {
         for (const b of this.comms.lockBuildings(this.game)) {
             if (b !== own && this.inBuilding(b, o.pos, o.layer) && ok(b)) return b;
         }
-        return undefined;
+        // a bunker's back rooms open off another room's vault door (the chrysanthemum bunker's case sits two
+        // compartments past the puzzle): try the nearest still-locked room of the same bunker
+        const site = own?.parentStructure;
+        if (!site) return undefined;
+        let best: Building | undefined;
+        let bestDist = Infinity;
+        for (const b of this.comms.lockBuildings(this.game)) {
+            if (b === own || b.parentStructure !== site || !util.sameLayer(b.layer, o.layer) || !ok(b)) continue;
+            const d = v2.distance(o.pos, v2.add(b.pos, v2.mul(v2.add(b.bounds.min, b.bounds.max), 0.5)));
+            if (d < bestDist) {
+                bestDist = d;
+                best = b;
+            }
+        }
+        return best;
     }
 
     /** Containers in a building we haven't opened yet (and can get at). */
@@ -3348,8 +3464,17 @@ class OfflineBot {
             move = this.goToLoot(dt);
         } else if (intent === "crate" && this.crateTarget) {
             this.crateTimer += dt;
+            // not getting any closer (the way in is out past what the path search covers, as in a bunker's
+            // back rooms): counts as walled off too
+            const standDist = v2.distance(p.pos, this.crateStand ?? this.crateTarget.pos);
+            if (this.crateStall.id !== this.crateTarget.__id || standDist < this.crateStall.closest - 0.3) {
+                this.crateStall = { id: this.crateTarget.__id, closest: standDist, time: 0 };
+            } else {
+                this.crateStall.time += dt;
+            }
+            const stalled = this.crateStall.time > 1.5 && standDist > 4;
             // walled off behind a locked door (the club's hidden vault, jail cells): press what opens it
-            if (!this.lockBld && this.goalWalledOff) {
+            if (!this.lockBld && (this.goalWalledOff || stalled)) {
                 this.lockBld = this.lockFor(this.crateTarget);
                 this.lockTime = 0;
             }
@@ -4917,7 +5042,18 @@ class OfflineBot {
             this.inputs.push(Input.Use);
             this.doorTimer = this.comms.time + 0.5;
         }
-        return res ? v2.create(0, 0) : this.moveTo(btn.pos, dt);
+        if (res) return v2.create(0, 0);
+        // switches sit on walls, so the path search stops a step short of them: walk the last bit straight in
+        const d = v2.distance(p.pos, btn.pos);
+        if (d < 4.5) {
+            const dir = v2.normalize(v2.sub(btn.pos, p.pos));
+            if (this.lineClear(p.pos, v2.sub(btn.pos, v2.mul(dir, 1.2)))) {
+                // (and the steering mustn't shy away from the wall it's on)
+                this.moveGoalDist = 0;
+                return dir;
+            }
+        }
+        return this.moveTo(btn.pos, dt);
     }
 
     /** Opens closed doors we're walking into. */
@@ -5432,7 +5568,8 @@ export class OfflineBotManager {
         for (let i = 0; i < count; i++) {
             if (!this.game.canJoin) break;
             const base = names[i % names.length];
-            this.addBot(i < names.length ? base : `${base}${Math.floor(i / names.length) + 1}`);
+            const name = i < names.length ? base : `${base}${Math.floor(i / names.length) + 1}`;
+            this.addBot(Math.random() < 0.0002 ? RARE_BOT_NAME : name);
         }
     }
 
