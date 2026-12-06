@@ -1012,6 +1012,20 @@ interface UnderGrid {
     door: Int16Array;
     /** one-way doors: crossable from the side where dot(pos - from, dir) has the sign `way` */
     doors: Array<{ pos: Vec2; dir: Vec2; way: number }>;
+    /** index into `gates` for cells a locked door covers (passable once something opens it), -1 elsewhere */
+    gate: Int16Array;
+    gates: Obstacle[];
+    /** the structure this grid covers (none for a building's grid on the surface) */
+    st?: Structure;
+}
+
+/** A search of an underground grid from one cell: which cells were reached and from where. */
+interface UnderSearch {
+    g: UnderGrid;
+    start: number;
+    seen: Uint8Array;
+    from: Int32Array;
+    at: number;
 }
 
 /** A flight of stairs: walk from `top` (surface) along `dir` through `box` to reach `bottom` (underground). */
@@ -1082,23 +1096,65 @@ export class SquadComms {
             this._under.set(st, null);
             return undefined;
         }
-        min = v2.sub(min, v2.create(4, 4));
-        max = v2.add(max, v2.create(4, 4));
-        const cell = 1.25;
+        const g = this.buildGrid(game, v2.sub(min, v2.create(4, 4)), v2.add(max, v2.create(4, 4)), 1, 1.25, st);
+        this._under.set(st, g);
+        return g;
+    }
+
+    private _bldGrids = new Map<Building, UnderGrid>();
+    /** The same kind of grid over a building up on the surface and a few steps around it. */
+    bldGrid(game: Game, b: Building): UnderGrid {
+        let g = this._bldGrids.get(b);
+        if (!g) {
+            const m = v2.create(6, 6);
+            // (finer cells: a doorway leaves about one unit for a player's middle to pass, less than a coarse cell)
+            g = this.buildGrid(
+                game,
+                v2.sub(v2.add(b.bounds.min, b.pos), m),
+                v2.add(v2.add(b.bounds.max, b.pos), m),
+                0,
+                0.625,
+            );
+            this._bldGrids.set(b, g);
+        }
+        return g;
+    }
+    private _surfaceBlds?: Building[];
+    /** The surface building whose walls are around a spot, if any. */
+    buildingAt(game: Game, pos: Vec2): Building | undefined {
+        this._surfaceBlds ??= game.map.buildings.filter((b) => b.layer === 0 && b.zoomRegions.some((z) => z.zoomIn));
+        for (const b of this._surfaceBlds) {
+            for (const z of b.zoomRegions) {
+                const r = z.zoomIn;
+                if (r && pos.x > r.min.x && pos.x < r.max.x && pos.y > r.min.y && pos.y < r.max.y) return b;
+            }
+        }
+        return undefined;
+    }
+
+    /** Walls, doors and one-way doors in a box, on one floor (0 the surface, 1 underground). */
+    private buildGrid(game: Game, min: Vec2, max: Vec2, floor: number, cell = 1.25, st?: Structure): UnderGrid {
         const w = Math.ceil((max.x - min.x) / cell);
         const h = Math.ceil((max.y - min.y) / cell);
         const blocked = new Uint8Array(w * h);
         const door = new Int16Array(w * h).fill(-1);
         const doors: UnderGrid["doors"] = [];
+        const gate = new Int16Array(w * h).fill(-1);
+        const gates: Obstacle[] = [];
         const center = (i: number) =>
             v2.create(min.x + ((i % w) + 0.5) * cell, min.y + (Math.floor(i / w) + 0.5) * cell);
         for (const o of game.grid.intersectCollider(collider.createAabb(min, max))) {
-            if (o.__type !== ObjectType.Obstacle || (o.layer & 1) !== 1 || !o.collidable || o.dead) continue;
+            if (o.__type !== ObjectType.Obstacle || (o.layer & 1) !== floor || !o.collidable || o.dead) continue;
             let mark = 1;
-            let rad = 0.8;
+            // a player's radius is 1: a cell is only open if a player fits there
+            let rad = 1;
             if (o.isDoor && o.door) {
                 const d = o.door;
-                if (d.openOneWay && d.autoOpen && !d.locked) {
+                if (d.locked || !d.canUse) {
+                    // a vault door: shut until a puzzle or button opens it
+                    gates.push(o);
+                    mark = 3;
+                } else if (d.openOneWay && d.autoOpen && !d.locked) {
                     // crossable only from its opening side
                     doors.push({
                         pos: d.closedPos,
@@ -1110,7 +1166,8 @@ export class SquadComms {
                 } else if (d.canUse && !d.locked) {
                     continue;
                 }
-            } else if (o.destructible) {
+            } else if (isBreakable(o)) {
+                // smashed on the way through (a stone wall or an explosive barrel blocks the way, though)
                 continue;
             }
             const box = collider.toAabb(o.collider);
@@ -1123,83 +1180,203 @@ export class SquadComms {
                     const i = y * w + x;
                     if (!collider.intersectCircle(o.collider, center(i), rad)) continue;
                     if (mark === 1) blocked[i] = 1;
+                    else if (mark === 3) gate[i] = gates.length - 1;
                     else if (!blocked[i]) door[i] = doors.length - 1;
                 }
             }
         }
-        const g: UnderGrid = { min, max, cell, w, h, blocked, door, doors };
-        this._under.set(st, g);
-        return g;
+        return { min, max, cell, w, h, blocked, door, doors, gate, gates, st };
+    }
+
+    /** The underground grid a spot is in, if it's down in a cellar or bunker. */
+    underAt(game: Game, pos: Vec2): UnderGrid | undefined {
+        this._sites ??= [...new Set(this.stairways(game).map((s) => s.structure))];
+        for (const st of this._sites) {
+            const g = this.underGrid(game, st);
+            if (g && pos.x >= g.min.x && pos.y >= g.min.y && pos.x <= g.max.x && pos.y <= g.max.y) return g;
+        }
+        return undefined;
+    }
+    private _sites?: Structure[];
+
+    private underIdx(g: UnderGrid, v: Vec2) {
+        const x = Math.floor((v.x - g.min.x) / g.cell);
+        const y = Math.floor((v.y - g.min.y) / g.cell);
+        return x < 0 || y < 0 || x >= g.w || y >= g.h ? -1 : y * g.w + x;
+    }
+    underCenter(g: UnderGrid, i: number) {
+        return v2.create(g.min.x + ((i % g.w) + 0.5) * g.cell, g.min.y + (Math.floor(i / g.w) + 0.5) * g.cell);
+    }
+    /** walkable: no wall, and any vault door over it has been opened since */
+    private underOpen(g: UnderGrid, i: number) {
+        if (g.blocked[i]) return false;
+        const k = g.gate[i];
+        if (k < 0) return true;
+        const o = g.gates[k];
+        return o.dead || !o.collidable || !!o.door?.open;
+    }
+    /** The closest cell to `i` (up to `r` cells off) that passes `ok`, or -1. */
+    private underNear(g: UnderGrid, i: number, r: number, ok: (j: number) => boolean) {
+        if (i < 0) return -1;
+        if (ok(i)) return i;
+        const sx = i % g.w;
+        const sy = Math.floor(i / g.w);
+        for (let d = 1; d <= r; d++) {
+            for (let dy = -d; dy <= d; dy++) {
+                for (let dx = -d; dx <= d; dx++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) !== d) continue;
+                    const x = sx + dx;
+                    const y = sy + dy;
+                    if (x >= 0 && y >= 0 && x < g.w && y < g.h && ok(y * g.w + x)) return y * g.w + x;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private searches = new Map<UnderGrid, Map<number, UnderSearch>>();
+    /** Everywhere we can walk to underground from `pos` (one-way doors only the way they open). */
+    underSearch(game: Game, pos: Vec2): UnderSearch | undefined {
+        const g = this.underAt(game, pos);
+        if (!g) return undefined;
+        // start from the nearest open cell (we may be pressed against a wall)
+        const start = this.underNear(g, this.underIdx(g, pos), 2, (j) => this.underOpen(g, j));
+        if (start < 0) return undefined;
+        let cache = this.searches.get(g);
+        if (!cache) this.searches.set(g, cache = new Map());
+        const hit = cache.get(start);
+        if (hit && this.time - hit.at < 1) return hit;
+        for (const [k, v] of cache) if (this.time - v.at >= 1) cache.delete(k);
+        const { w, h, door, doors } = g;
+        const seen = new Uint8Array(w * h);
+        const from = new Int32Array(w * h).fill(-1);
+        const queue = [start];
+        seen[start] = 1;
+        for (let q = 0; q < queue.length; q++) {
+            const a = queue[q];
+            for (const b of [a - 1, a + 1, a - w, a + w]) {
+                if (b < 0 || b >= w * h || seen[b] || !this.underOpen(g, b)) continue;
+                if ((b === a - 1 || b === a + 1) && Math.floor(b / w) !== Math.floor(a / w)) continue;
+                const d = door[b];
+                if (d >= 0 && door[a] !== d) {
+                    const dd = doors[d];
+                    const side = v2.dot(v2.sub(dd.pos, this.underCenter(g, a)), dd.dir) < 0 ? -1 : 1;
+                    if (side !== dd.way) continue;
+                }
+                seen[b] = 1;
+                from[b] = a;
+                queue.push(b);
+            }
+        }
+        const s: UnderSearch = { g, start, seen, from, at: this.time };
+        cache.set(start, s);
+        return s;
+    }
+
+    private bldSearches = new Map<UnderGrid, Map<number, UnderSearch>>();
+    /**
+     * A walk into (or across) a surface building to `to`, from `from` inside the grid or from the edge of the grid
+     * nearest to it: corners only. Undefined if `to` is off the grid or there's no way in.
+     */
+    bldPath(game: Game, b: Building, from: Vec2, to: Vec2): Vec2[] | undefined {
+        const g = this.bldGrid(game, b);
+        const goal = this.underNear(g, this.underIdx(g, to), 2, (j) => this.underOpen(g, j));
+        if (goal < 0) return undefined;
+        // everywhere the goal can be walked to from (searched outward from it, so `from` leads towards it)
+        let cache = this.bldSearches.get(g);
+        if (!cache) this.bldSearches.set(g, cache = new Map());
+        let s = cache.get(goal);
+        if (!s || this.time - s.at >= 1) {
+            for (const [k, v] of cache) if (this.time - v.at >= 1) cache.delete(k);
+            const { w, h } = g;
+            const seen = new Uint8Array(w * h);
+            const next = new Int32Array(w * h).fill(-1);
+            const queue = [goal];
+            seen[goal] = 1;
+            for (let q = 0; q < queue.length; q++) {
+                const a = queue[q];
+                for (const c of [a - 1, a + 1, a - w, a + w]) {
+                    if (c < 0 || c >= w * h || seen[c] || !this.underOpen(g, c)) continue;
+                    if ((c === a - 1 || c === a + 1) && Math.floor(c / w) !== Math.floor(a / w)) continue;
+                    seen[c] = 1;
+                    next[c] = a;
+                    queue.push(c);
+                }
+            }
+            s = { g, start: goal, seen, from: next, at: this.time };
+            cache.set(goal, s);
+        }
+        // where we join the route: our own cell, or else the edge cell that makes the shortest walk overall
+        let start = this.underNear(g, this.underIdx(g, from), 2, (j) => !!s.seen[j]);
+        if (start < 0) {
+            let bestCost = Infinity;
+            const { w, h } = g;
+            for (let i = 0; i < w * h; i++) {
+                const x = i % w;
+                const y = Math.floor(i / w);
+                if (!s.seen[i] || (x > 0 && y > 0 && x < w - 1 && y < h - 1)) continue;
+                const cost = v2.distance(from, this.underCenter(g, i)) + this.pathSteps(s, i) * g.cell;
+                if (cost < bestCost) {
+                    bestCost = cost;
+                    start = i;
+                }
+            }
+            if (start < 0) return undefined;
+        }
+        const cells: number[] = [];
+        for (let i = start; i >= 0 && i !== goal; i = s.from[i]) cells.push(i);
+        cells.push(goal);
+        const out: Vec2[] = [];
+        for (let k = 0; k < cells.length; k++) {
+            const prev = k > 0 ? cells[k - 1] : -1;
+            const nxt = cells[k + 1];
+            if (k === 0 || nxt === undefined || nxt - cells[k] !== cells[k] - prev) {
+                out.push(this.underCenter(g, cells[k]));
+            }
+        }
+        return out;
+    }
+    /** steps from a cell to the goal of a search outward from the goal */
+    private pathSteps(s: UnderSearch, i: number) {
+        let n = 0;
+        for (let j = i; j >= 0 && j !== s.start && n < 10000; j = s.from[j]) n++;
+        return n;
     }
 
     /** The stairs we can walk to from an underground spot (one-way doors only the way they open). */
     exitsFrom(game: Game, pos: Vec2): Set<Stairway> | undefined {
-        for (const st of new Set(this.stairways(game).map((s) => s.structure))) {
-            const g = this.underGrid(game, st);
-            if (!g || pos.x < g.min.x || pos.y < g.min.y || pos.x > g.max.x || pos.y > g.max.y) continue;
-            const { w, h, cell, blocked, door, doors } = g;
-            const idx = (v: Vec2) => {
-                const x = Math.floor((v.x - g.min.x) / cell);
-                const y = Math.floor((v.y - g.min.y) / cell);
-                return x < 0 || y < 0 || x >= w || y >= h ? -1 : y * w + x;
-            };
-            const center = (i: number) =>
-                v2.create(g.min.x + ((i % w) + 0.5) * cell, g.min.y + (Math.floor(i / w) + 0.5) * cell);
-            // start from the nearest open cell (we may be pressed against a wall)
-            let start = idx(pos);
-            if (start < 0) continue;
-            if (blocked[start]) {
-                const sx = start % w;
-                const sy = Math.floor(start / w);
-                start = -1;
-                for (let r = 1; r <= 2 && start < 0; r++) {
-                    for (let dy = -r; dy <= r && start < 0; dy++) {
-                        for (let dx = -r; dx <= r; dx++) {
-                            const x = sx + dx;
-                            const y = sy + dy;
-                            if (x >= 0 && y >= 0 && x < w && y < h && !blocked[y * w + x]) {
-                                start = y * w + x;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (start < 0) return undefined;
-            }
-            const seen = new Uint8Array(w * h);
-            const queue = [start];
-            seen[start] = 1;
-            for (let q = 0; q < queue.length; q++) {
-                const a = queue[q];
-                for (const b of [a - 1, a + 1, a - w, a + w]) {
-                    if (b < 0 || b >= w * h || seen[b] || blocked[b]) continue;
-                    if ((b === a - 1 || b === a + 1) && Math.floor(b / w) !== Math.floor(a / w)) continue;
-                    const d = door[b];
-                    if (d >= 0 && door[a] !== d) {
-                        const dd = doors[d];
-                        const side = v2.dot(v2.sub(dd.pos, center(a)), dd.dir) < 0 ? -1 : 1;
-                        if (side !== dd.way) continue;
-                    }
-                    seen[b] = 1;
-                    queue.push(b);
-                }
-            }
-            const exits = new Set<Stairway>();
-            for (const s of this.stairways(game)) {
-                if (s.structure !== st) continue;
-                const i = idx(s.bottom);
-                if (i < 0) continue;
-                // the cell at the foot of the stairs, or one beside it
-                for (const j of [i, i - 1, i + 1, i - w, i + w]) {
-                    if (j >= 0 && j < w * h && seen[j]) {
-                        exits.add(s);
-                        break;
-                    }
-                }
-            }
-            return exits;
+        const s = this.underSearch(game, pos);
+        if (!s) return undefined;
+        const exits = new Set<Stairway>();
+        for (const st of this.stairways(game)) {
+            if (st.structure !== s.g.st) continue;
+            // the cell at the foot of the stairs, or one beside it
+            if (this.underNear(s.g, this.underIdx(s.g, st.bottom), 1, (j) => !!s.seen[j]) >= 0) exits.add(st);
         }
-        return undefined;
+        return exits;
+    }
+
+    /**
+     * A walk underground from `from` to `to` over the whole cellar/bunker, as cell centres (corners only).
+     * Undefined if either end isn't underground in the same place; null if there's no way through.
+     */
+    underPath(game: Game, from: Vec2, to: Vec2): Vec2[] | null | undefined {
+        const s = this.underSearch(game, from);
+        if (!s) return undefined;
+        const g = s.g;
+        const goal = this.underNear(g, this.underIdx(g, to), 2, (j) => !!s.seen[j]);
+        if (goal < 0) return this.underIdx(g, to) < 0 ? undefined : null;
+        const cells: number[] = [];
+        for (let i = goal; i >= 0 && i !== s.start; i = s.from[i]) cells.push(i);
+        cells.reverse();
+        // keep only the turns
+        const out: Vec2[] = [];
+        for (let k = 0; k < cells.length; k++) {
+            const prev = k > 0 ? cells[k - 1] : s.start;
+            const next = cells[k + 1];
+            if (next === undefined || next - cells[k] !== cells[k] - prev) out.push(this.underCenter(g, cells[k]));
+        }
+        return out;
     }
 
     private _locks?: Building[];
@@ -1422,6 +1599,17 @@ type Intent =
     | "crate"
     | "wander";
 
+/** Length of a walk from `from` through `path`'s corners to `to` (straight if there's no path). */
+function walkLength(from: Vec2, path: Vec2[] | null | undefined, to: Vec2): number {
+    if (!path?.length) return v2.distance(from, to);
+    let d = v2.distance(from, path[0]) + v2.distance(path[path.length - 1], to);
+    for (let i = 1; i < path.length; i++) d += v2.distance(path[i - 1], path[i]);
+    return d;
+}
+
+/** loot that only adds to what we carry, never swapping out something we hold */
+const STACKING_LOOT = new Set(["ammo", "heal", "boost", "throwable", "scope"]);
+
 /** what we do up on the surface: from a cellar we head out the stairs first */
 const SURFACE_INTENTS = new Set<Intent>(["zone", "gift", "support", "rally", "airdrop", "plan", "hunt"]);
 
@@ -1615,6 +1803,8 @@ class OfflineBot {
     lastHealth = 100;
     /** time spent pressing pickup on the loot target while in reach */
     lootReachTime = 0;
+    /** time spent at the loot target's pile trying to get it out from under other items */
+    pileTime = 0;
     /** heading into the safe zone (sticky until well inside) */
     zoneRun = false;
     /** last planPath couldn't reach a goal that was inside the search grid */
@@ -1803,7 +1993,8 @@ class OfflineBot {
     updateStuck(dt: number) {
         const p = this.player;
         const moved = v2.distance(p.pos, this.lastPos);
-        if (v2.length(this.moveDir) > 0.1 && moved < 0.25 * (dt / 0.25)) {
+        // (up against a door that's opening is waiting, not being stuck)
+        if (v2.length(this.moveDir) > 0.1 && moved < 0.25 * (dt / 0.25) && !this.doorOpeningNear()) {
             this.stuckTimer += dt;
             if (this.stuckTimer > 0.8) {
                 this.stuckTimer = 0;
@@ -2640,6 +2831,7 @@ class OfflineBot {
             this.lootTarget = best;
             this.lootTimer = 0;
             this.lootReachTime = 0;
+            this.pileTime = 0;
         }
         if (gunsOnly) return;
 
@@ -2701,13 +2893,21 @@ class OfflineBot {
             }
         }
         if (bestCrate) {
-            // nowhere to stand and hit it from (walled in, behind glass...): don't even try
-            const stand = this.standPoint(bestCrate);
+            let stand = this.standPoint(bestCrate);
+            // boxed in by other crates (a warehouse's middle stack): open one of those first to get at it
+            if (!stand) {
+                const key = this.crateInTheWay(bestCrate);
+                if (key) {
+                    bestCrate = key.o;
+                    stand = key.stand;
+                }
+            }
             if (stand) {
                 this.crateTarget = bestCrate;
                 this.crateStand = stand;
                 this.crateTimer = this.crateSpent.get(bestCrate.__id) ?? 0;
             } else {
+                // nowhere to stand and hit it from (walled in, behind glass...): don't even try
                 this.ignored.add(bestCrate.__id);
             }
         }
@@ -2875,6 +3075,25 @@ class OfflineBot {
      * with room to stand and nothing in between. Walking to the obstacle's center instead fails when it's
      * against a wall or packed in with other crates.
      */
+    /** Something up against `o` that we can smash (and so make room to stand by `o`), nearest us first. */
+    crateInTheWay(o: Obstacle): { o: Obstacle; stand: Vec2 } | undefined {
+        const p = this.player;
+        const box = collider.toAabb(o.collider);
+        // only what's right up against it, in the gap a player would stand in
+        const gap = v2.create(p.rad * 2, p.rad * 2);
+        const around = collider.createAabb(v2.sub(box.min, gap), v2.add(box.max, gap));
+        const next = this.game.grid.intersectCollider(around).filter((x): x is Obstacle =>
+            x.__type === ObjectType.Obstacle && x !== o && !x.dead && x.collidable
+            && !!util.sameLayer(x.layer, p.layer) && !this.ignored.has(x.__id)
+            && (isBreakable(x) || this.isContainer(x))
+        ).sort((a, b) => v2.distance(p.pos, a.pos) - v2.distance(p.pos, b.pos));
+        for (const x of next) {
+            const stand = this.standPoint(x);
+            if (stand) return { o: x, stand };
+        }
+        return undefined;
+    }
+
     standPoint(o: Obstacle): Vec2 | undefined {
         const p = this.player;
         const meleeDef = GameObjectDefs.typeToDefSafe(p.weapons[WeaponSlot.Melee].type) as MeleeDef | undefined;
@@ -3503,6 +3722,12 @@ class OfflineBot {
                 move = hit.move ?? (v2.distance(p.pos, stand) < 1 ? hit.aim : this.moveTo(stand, dt));
             } else {
                 move = this.moveTo(stand, dt);
+            }
+            // a door on the way is opening (a bank vault takes 4 seconds): wait for it rather than give up
+            if (this.doorOpeningNear()) {
+                this.deadEndTime = 0;
+                this.crateStall.time = 0;
+                this.crateTimer -= dt * 0.8;
             }
             this.crateSpent.set(this.crateTarget.__id, this.crateTimer);
             if (this.crateTimer > 15 || (!hit?.move && this.deadEndTime > 1)) {
@@ -4872,8 +5097,19 @@ class OfflineBot {
                 // in reach: stand still, walking at its center only overshoots back and forth
                 return v2.create(0, 0);
             }
-            // something else in the pile is closer: step onto ours
-            if (this.lootTimer > 4) this.ignoreLoot();
+            // something else in the pile is closer. If it's something that only adds to what we carry (ammo,
+            // heals...), take it: that clears the way to ours. Otherwise step onto ours
+            const top = p.getClosestLoot();
+            const topKind = top && (GameObjectDefs.typeToDefSafe(top.type) as { type?: string } | undefined)?.type;
+            if (
+                top && topKind && STACKING_LOOT.has(topKind) && this.lootValue(top) > 0
+                && this.doorTimer <= this.comms.time
+            ) {
+                this.inputs.push(Input.Loot);
+                this.doorTimer = this.comms.time + 0.25;
+            }
+            this.pileTime += dt;
+            if (this.pileTime > 2.5) this.ignoreLoot();
             return dist > 0.3 ? v2.normalizeSafe(v2.sub(loot.pos, p.pos), v2.create(0, 0)) : v2.create(0, 0);
         }
         const move = this.moveTo(loot.pos, dt);
@@ -4962,6 +5198,8 @@ class OfflineBot {
 
     /** Forgets the obstacle we were smashing once it's gone or a fight starts. */
     setClearTarget(o: Obstacle) {
+        // the same thing again (we're still stuck on it): keep the clock running, so we do give up on it
+        if (o === this.clearTarget) return;
         this.clearTarget = o;
         this.clearSince = this.comms.time;
         this.path = undefined;
@@ -5043,17 +5281,65 @@ class OfflineBot {
             this.doorTimer = this.comms.time + 0.5;
         }
         if (res) return v2.create(0, 0);
-        // switches sit on walls, so the path search stops a step short of them: walk the last bit straight in
-        const d = v2.distance(p.pos, btn.pos);
-        if (d < 4.5) {
-            const dir = v2.normalize(v2.sub(btn.pos, p.pos));
-            if (this.lineClear(p.pos, v2.sub(btn.pos, v2.mul(dir, 1.2)))) {
-                // (and the steering mustn't shy away from the wall it's on)
-                this.moveGoalDist = 0;
-                return dir;
+        const spot = this.pressSpot(btn);
+        if (!spot) {
+            // boxed in (the chrysanthemum bunker's switches are planters in a solid block of planters): smash
+            // our way up to it
+            const key = this.crateInTheWay(btn);
+            if (key) {
+                if (this.clearTarget !== key.o) this.setClearTarget(key.o);
+                return this.moveTo(key.stand, dt);
             }
         }
-        return this.moveTo(btn.pos, dt);
+        const goal = spot ?? btn.pos;
+        // switches sit on walls, so the path search stops a step short of them: walk the last bit straight in
+        const dir = v2.normalizeSafe(v2.sub(goal, p.pos), v2.create(1, 0));
+        if (v2.distance(p.pos, goal) < 4.5 && this.lineClear(p.pos, spot ?? v2.sub(btn.pos, v2.mul(dir, 1.2)))) {
+            // (and the steering mustn't shy away from the wall it's on)
+            this.moveGoalDist = 0;
+            return dir;
+        }
+        return this.moveTo(goal, dt);
+    }
+
+    /** Somewhere free to stand that's close enough to press `btn`, nearest us first. */
+    pressSpot(btn: Obstacle): Vec2 | undefined {
+        const p = this.player;
+        const box = collider.toAabb(btn.collider);
+        const reach = p.rad + Math.min(btn.interactionRad, 0.5) * 0.5;
+        const near = this.game.grid.intersectCollider(
+            collider.createAabb(v2.sub(box.min, v2.create(3, 3)), v2.add(box.max, v2.create(3, 3))),
+        ).filter((x): x is Obstacle =>
+            x.__type === ObjectType.Obstacle && x !== btn && !x.dead && x.collidable
+            && !!util.sameLayer(x.layer, p.layer) && this.isBlocking(x)
+        );
+        const center = v2.mul(v2.add(box.min, box.max), 0.5);
+        const half = v2.mul(v2.sub(box.max, box.min), 0.5);
+        let best: Vec2 | undefined;
+        let bestDist = Infinity;
+        for (const out of [v2.create(1, 0), v2.create(-1, 0), v2.create(0, 1), v2.create(0, -1)]) {
+            const along = v2.perp(out);
+            const span = Math.abs(along.x) * half.x + Math.abs(along.y) * half.y;
+            const face = v2.add(center, v2.create(out.x * half.x, out.y * half.y));
+            for (const k of [0, -0.6, 0.6]) {
+                const spot = v2.add(v2.add(face, v2.mul(along, span * k)), v2.mul(out, reach));
+                if (near.some((x) => collider.intersectCircle(x.collider, spot, p.rad * 0.95))) continue;
+                const d = v2.distance(p.pos, spot);
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = spot;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** True if a door close by is counting down to open (someone used a bank vault's door). */
+    doorOpeningNear(): boolean {
+        const p = this.player;
+        return this.nearObstacles.some((o) =>
+            o.isDoor && o.delayedDoorTicker > 0 && !o.door?.open && v2.distance(o.pos, p.pos) < 8
+        );
     }
 
     /** Opens closed doors we're walking into. */
@@ -5077,8 +5363,12 @@ class OfflineBot {
         if (o.dead || !o.collidable || !util.sameLayer(o.layer, this.player.layer)) return false;
         // closed doors are fine (we open them); an open door sticks out beside the doorway like a wall
         if (o.isDoor && o.door?.canUse && !o.door.locked) {
-            // a one-way door (bunker labs) only opens from its side: from the other it's a wall until it opens
-            if (!o.door.open && o.door.openOneWay && o.getPlayerSide(this.player) !== o.door.openOneWay) return true;
+            // a one-way door that opens itself (bunker labs) only does so from its side: from the other it's a wall
+            // until it opens. (Others that swing one way, like a bank vault's, open from either side when used.)
+            if (
+                !o.door.open && o.door.openOneWay && o.door.autoOpen
+                && o.getPlayerSide(this.player) !== o.door.openOneWay
+            ) return true;
             return o.door.open;
         }
         // a door counting down to open (a bank vault): wait at it rather than treat it as a wall
@@ -5120,17 +5410,36 @@ class OfflineBot {
         ) {
             return { s: came, dist: v2.distance(p.pos, came.bottom) + v2.distance(came.top, goal) + 4 };
         }
+        // going down: stairs whose foot connects to the spot (the hydra bunker's doors only open one way, so
+        // the nearest stairs can leave us on the wrong side of one); any stairs if none do (a shut vault door)
+        let fallback: { s: Stairway; dist: number } | undefined;
+        // the cellar/bunker the spot is in: other places' stairs don't lead there
+        const site = down ? this.comms.underAt(this.game, goal)?.st : undefined;
         for (const s of this.comms.stairways(this.game)) {
+            if (site && s.structure !== site) continue;
             if ((this.badStairs.get(s) ?? 0) > now) continue;
             if (exits && s.structure === [...exits][0].structure && !exits.has(s)) continue;
             const entry = down ? s.top : s.bottom;
             const exit = down ? s.bottom : s.top;
-            const dEntry = v2.distance(p.pos, entry);
+            let dEntry = v2.distance(p.pos, entry);
             if (dEntry > 160) continue;
-            const dist = dEntry + v2.distance(exit, goal) + 4;
-            if (!best || dist < best.dist) best = { s, dist };
+            // underground: the walk there, which can wind a long way round
+            if (exits?.has(s)) dEntry = walkLength(p.pos, this.comms.underPath(this.game, p.pos, entry), entry);
+            let dExit = v2.distance(exit, goal);
+            let reachable = true;
+            if (down && dExit < 160) {
+                const path = this.comms.underPath(this.game, s.bottom, goal);
+                reachable = path !== null;
+                dExit = walkLength(s.bottom, path, goal);
+            }
+            const dist = dEntry + dExit + 4;
+            if (!reachable) {
+                if (!fallback || dist < fallback.dist) fallback = { s, dist };
+            } else if (!best || dist < best.dist) {
+                best = { s, dist };
+            }
         }
-        return best;
+        return best ?? fallback;
     }
 
     private exitsCache?: { at: number; pos: Vec2; exits: Set<Stairway> | undefined };
@@ -5174,7 +5483,7 @@ class OfflineBot {
         const s = this.stairway;
         if (!s) return this.moveTo(goal, dt);
         const entry = down ? s.top : s.bottom;
-        const d = v2.distance(p.pos, entry);
+        const d = this.walkDist(entry);
         if (d < this.stairBest - 1) {
             this.stairBest = d;
             this.stairBestAt = now;
@@ -5197,8 +5506,73 @@ class OfflineBot {
         return undefined;
     }
 
+    /** our walk across a cellar/bunker: the route's corners, and how far it still is */
+    private under?: { goal: Vec2; at: number; path: Vec2[]; wp?: Vec2; wpAt: number };
+
+    /** a spot inside a building we found no route to (so we don't search again every step) */
+    private noRoute?: { goal: Vec2; at: number };
+
+    /**
+     * The path search only sees a few rooms around us: a bunker's way through can wind well past that, and so can
+     * the way into a big building (a warehouse's doors are at the far ends). Underground, or detouring to a spot
+     * inside a building, plan over the whole bunker or building and walk it corner by corner. The next spot to
+     * head for, if any.
+     */
+    underWaypoint(goal: Vec2): Vec2 | undefined {
+        const p = this.player;
+        const surface = p.layer === 0;
+        // (on the surface: once on a route, keep to it; walking straight at its next corner ends the detour)
+        const onRoute = !!this.under && v2.distance(this.under.goal, goal) <= 2;
+        if ((p.layer !== 1 && !(surface && (this.pathMode || onRoute))) || v2.distance(p.pos, goal) < 6) {
+            this.under = undefined;
+            return undefined;
+        }
+        const now = this.comms.time;
+        let r = this.under;
+        if (!r || v2.distance(r.goal, goal) > 2 || now - r.at > 1.5) {
+            const miss = this.noRoute;
+            if (miss && now - miss.at < 1.5 && v2.distance(miss.goal, goal) < 2) return undefined;
+            let path: Vec2[] | null | undefined;
+            if (surface) {
+                const b = this.comms.buildingAt(this.game, goal);
+                path = b ? this.comms.bldPath(this.game, b, p.pos, goal) : undefined;
+            } else {
+                path = this.comms.underPath(this.game, p.pos, goal);
+            }
+            if (!path?.length) {
+                this.under = undefined;
+                this.noRoute = { goal: v2.copy(goal), at: now };
+                return undefined;
+            }
+            r = this.under = { goal: v2.copy(goal), at: now, path, wpAt: -1 };
+        }
+        const path = r.path;
+        while (path.length > 1 && v2.distance(p.pos, path[0]) < 1.2) path.shift();
+        // the furthest corner a few ahead that we can walk straight to
+        if (!r.wp || now - r.wpAt > 0.3) {
+            r.wp = path[0];
+            for (let i = Math.min(path.length - 1, 5); i >= 1; i--) {
+                if (this.isPathClear(p.pos, path[i])) {
+                    r.wp = path[i];
+                    break;
+                }
+            }
+            r.wpAt = now;
+        }
+        return r.wp;
+    }
+
+    /** How far the walk to `goal` is: along our route across the bunker if we're on one there. */
+    walkDist(goal: Vec2): number {
+        const p = this.player;
+        const r = this.under;
+        if (!r || p.layer >= 2 || v2.distance(r.goal, goal) > 2) return v2.distance(p.pos, goal);
+        return walkLength(p.pos, r.path, goal);
+    }
+
     moveTo(goal: Vec2, dt: number): Vec2 {
         const p = this.player;
+        goal = this.underWaypoint(goal) ?? goal;
         this.pathTimer -= dt;
         this.planCooldown -= dt;
         this.directCheckTimer -= dt;

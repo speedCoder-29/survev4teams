@@ -100,7 +100,7 @@ function applyEnvOverrides(config: ConfigType) {
     if (env.SURVEV_API_URL) {
         config.proxies.default = {
             ...config.proxies.default,
-            apiUrl: env.SURVEV_API_URL.replace(/\/+$/, ""),
+            apiUrl: env.SURVEV_API_URL.trim().replace(/\/+$/, ""),
         };
     }
 
@@ -108,7 +108,7 @@ function applyEnvOverrides(config: ConfigType) {
         const region = env.SURVEV_GAME_REGION || "na";
         config.regions[region] = {
             https: env.SURVEV_GAME_HTTPS !== "false",
-            address: env.SURVEV_GAME_ADDRESS.replace(/^\w+:\/\//, "").replace(/\/+$/, ""),
+            address: env.SURVEV_GAME_ADDRESS.trim().replace(/^\w+:\/\//, "").replace(/\/+$/, ""),
             l10n: env.SURVEV_GAME_L10N || "index-north-america",
         };
     }
