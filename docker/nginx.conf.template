@@ -29,7 +29,8 @@ server {
     }
 
     # Each game process listens on its own local port (9000-9999).
-    location ~ ^/play/(9[0-9]{3})$ {
+    # (quoted: an unquoted "{" ends the regex in nginx)
+    location ~ "^/play/(9[0-9]{3})$" {
         proxy_pass http://127.0.0.1:$1/play;
     }
 
