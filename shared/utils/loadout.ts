@@ -13,12 +13,16 @@ import type { loadoutSchema } from "../types/api.ts";
 import { deepEqual } from "./deepEqual.js";
 
 const CUSTOMIZABLE_TYPES = new Set(["outfit", "melee", "emote", "heal_effect", "boost_effect", "crosshair"]);
+/** Kept out of loadouts because they change how the game plays, not just how you look. */
+const NOT_CUSTOMIZABLE = new Set(["outfitGhillie"]);
 let customizable: Set<string> | undefined;
 
 /**
  * Every cosmetic a player may put in their loadout: anything with a rarity, every unlock and pass
- * reward, and every outfit and melee. Everyone has all of these (no account or unlocking needed).
- * Only the outfits handed out by roles (leader outfits, the role "Basic Outfit"s) stay out.
+ * reward, and every other outfit. Everyone has all of these (no account or unlocking needed).
+ * Left out: melees only found as loot in game, prop costumes (barrel, bush, ...), the ghillie suit
+ * (it hides you in bushes and grass), and the outfits handed out by roles (leader outfits, the role
+ * "Basic Outfit"s).
  */
 export function customizableItems(): Set<string> {
     if (customizable) return customizable;
@@ -29,11 +33,12 @@ export function customizableItems(): Set<string> {
     customizable = new Set(
         GameObjectDefs.getAllTypes().filter((type) => {
             const def = GameObjectDefs.typeToDefSafe(type) as
-                | { type: string; rarity?: number; noDrop?: boolean }
+                | { type: string; rarity?: number; noDrop?: boolean; obstacleType?: string }
                 | undefined;
             if (!def || !CUSTOMIZABLE_TYPES.has(def.type)) return false;
+            if (def.type === "outfit" && (def.obstacleType || NOT_CUSTOMIZABLE.has(type))) return false;
             if (def.rarity !== undefined || fromUnlocks.has(type)) return true;
-            return (def.type === "outfit" && !def.noDrop) || def.type === "melee";
+            return def.type === "outfit" && !def.noDrop;
         }),
     );
     return customizable;
