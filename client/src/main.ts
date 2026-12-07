@@ -1,3 +1,4 @@
+import { inject as injectAnalytics } from "@vercel/analytics";
 import $ from "jquery";
 import * as PIXI from "pixi.js-legacy";
 import { GameConfig } from "../../shared/gameConfig.ts";
@@ -1123,6 +1124,11 @@ window.addEventListener("focus", () => {
 window.addEventListener("blur", () => {
     App.hasFocus = false;
 });
+
+// Vercel visitor counts; the script only exists on Vercel deployments
+if (!IS_DEV) {
+    injectAnalytics({ mode: "production" });
+}
 
 const reportedErrors: string[] = [];
 window.onerror = function(msg, url, lineNo, columnNo, error) {
