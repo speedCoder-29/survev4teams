@@ -13,6 +13,7 @@ export const MultiFactionAtlas: AtlasDef = {
         ...BuildingSprites.workshop,
         ...BuildingSprites.faction_base,
         ...BuildingSprites.pillbox,
+        ...BuildingSprites.barracks,
 
         ...BuildingSprites.bunker_chrys,
         ...BuildingSprites.bunker_hatchet,
@@ -57,10 +58,15 @@ export const MultiFactionAtlas: AtlasDef = {
         "map/map-web-01.svg",
         "map/map-safe-01.svg",
         "map/map-light-01.svg",
+        "map/map-sink-01.svg",
+        "map/map-sink-res-01.svg",
 
         "map/map-woodpile-02.svg",
         "map/map-woodpile-03.svg",
         "map/map-woodpile-res-02.svg",
         "map/map-woodpile-res-03.svg",
+
+        "map/map-chute-02.svg",
+        "map/map-crate-res-03f.svg",
     ],
 };

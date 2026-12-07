@@ -94,6 +94,9 @@ const mapDef: PartialMapDef = {
             playerSubmerge: 0x123049,
             playerGhillie: 0x4c6024,
         },
+        airdrop: {
+            airdropImg: "map-chute-01.img",
+        },
     },
     gameMode: {
         maxPlayers: 100,
@@ -123,11 +126,11 @@ const mapDef: PartialMapDef = {
                     options: {
                         type: GameConfig.Plane.Airstrike,
                         numPlanes: [
-                            { count: 3, weight: 5 },
-                            { count: 4, weight: 1 },
-                            { count: 5, weight: 0.1 },
+                            { count: 4, weight: 5 },
+                            { count: 5, weight: 1 },
+                            { count: 6, weight: 0.1 },
                         ],
-                        airstrikeZoneRad: 60,
+                        airstrikeZoneRad: 80,
                         wait: 1.5,
                         delay: 1,
                     },
@@ -139,20 +142,15 @@ const mapDef: PartialMapDef = {
                 },
                 {
                     circleIdx: 2,
-                    wait: 12,
-                    options: { type: GameConfig.Plane.Airdrop },
-                },
-                {
-                    circleIdx: 2,
                     wait: 30,
                     options: {
                         type: GameConfig.Plane.Airstrike,
                         numPlanes: [
-                            { count: 3, weight: 4 },
-                            { count: 4, weight: 1 },
-                            { count: 5, weight: 0.1 },
+                            { count: 4, weight: 4 },
+                            { count: 5, weight: 1 },
+                            { count: 6, weight: 0.1 },
                         ],
-                        airstrikeZoneRad: 55,
+                        airstrikeZoneRad: 75,
                         wait: 1.5,
                         delay: 1,
                     },
@@ -163,11 +161,11 @@ const mapDef: PartialMapDef = {
                     options: {
                         type: GameConfig.Plane.Airstrike,
                         numPlanes: [
-                            { count: 5, weight: 4 },
-                            { count: 6, weight: 1 },
-                            { count: 7, weight: 0.1 },
+                            { count: 6, weight: 4 },
+                            { count: 7, weight: 1 },
+                            { count: 8, weight: 0.1 },
                         ],
-                        airstrikeZoneRad: 75,
+                        airstrikeZoneRad: 100,
                         wait: 1.5,
                         delay: 1,
                     },
@@ -178,11 +176,11 @@ const mapDef: PartialMapDef = {
                     options: {
                         type: GameConfig.Plane.Airstrike,
                         numPlanes: [
-                            { count: 3, weight: 3 },
-                            { count: 4, weight: 1 },
-                            { count: 5, weight: 0.1 },
+                            { count: 4, weight: 3 },
+                            { count: 5, weight: 1 },
+                            { count: 6, weight: 0.1 },
                         ],
-                        airstrikeZoneRad: 50,
+                        airstrikeZoneRad: 70,
                         wait: 1.5,
                         delay: 1,
                     },
@@ -198,11 +196,11 @@ const mapDef: PartialMapDef = {
                     options: {
                         type: GameConfig.Plane.Airstrike,
                         numPlanes: [
-                            { count: 3, weight: 2 },
-                            { count: 4, weight: 1 },
-                            { count: 5, weight: 0.1 },
+                            { count: 4, weight: 2 },
+                            { count: 5, weight: 1 },
+                            { count: 6, weight: 0.1 },
                         ],
-                        airstrikeZoneRad: 45,
+                        airstrikeZoneRad: 65,
                         wait: 1.5,
                         delay: 1,
                     },
@@ -213,11 +211,11 @@ const mapDef: PartialMapDef = {
                     options: {
                         type: GameConfig.Plane.Airstrike,
                         numPlanes: [
-                            { count: 3, weight: 1 },
                             { count: 4, weight: 1 },
-                            { count: 5, weight: 0.1 },
+                            { count: 5, weight: 1 },
+                            { count: 6, weight: 0.1 },
                         ],
-                        airstrikeZoneRad: 40,
+                        airstrikeZoneRad: 50,
                         wait: 1.5,
                         delay: 1,
                     },
@@ -279,6 +277,14 @@ const mapDef: PartialMapDef = {
         bleedDamageMult: 1.25,
     },
     lootTable: {
+        tier_outfit_crate: [
+            { name: "outfitVerde", count: 1, weight: 1},
+            { name: "outfitWoodland", count: 1, weight: 3},
+            { name: "outfitCamo", count: 1, weight: 3},
+            { name: "outfitKhaki", count: 1, weight: 3},
+            { name: "outfitKeyLime", count: 1, weight: 3},
+            { name: "outfitGhillie", count: 1, weight: 0.01},
+        ],
         tier_airdrop_throwables: [
             { name: "frag", count: 2, weight: 1 },
             { name: "mirv", count: 2, weight: 0.5 },
@@ -754,7 +760,7 @@ const mapDef: PartialMapDef = {
                 shack_03a: 5,
                 shack_03b: 6,
                 greenhouse_01: 1,
-                cache_01f: 1,
+                cache_01f: 2,
                 cache_02f: 1,
                 cache_07f: 1,
                 shilo_01: 1,
@@ -767,7 +773,7 @@ const mapDef: PartialMapDef = {
                 chest_01: 1,
                 chest_03f: 1,
                 mil_crate_02: { odds: 1 },
-                tree_02: 3,
+                tree_02: 6,
             },
         ],
         randomSpawns: [],

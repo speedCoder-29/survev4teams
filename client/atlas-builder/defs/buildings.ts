@@ -406,6 +406,8 @@ export const BuildingSprites = {
 
     bunker_fortress: [
         "map/map-bunker-fortress-chamber-floor-01a.svg",
+        "map/map-bunker-fortress-chamber-floor-01c.svg",
+        "map/map-bunker-fortress-compartment-floor-01.svg",
     ],
 
     faction_base: [
@@ -414,6 +416,15 @@ export const BuildingSprites = {
 
     pillbox: [
         "map/map-building-pillbox-floor.svg",
+        "map/map-building-pillbox-floor-02.svg",
         "map/map-building-pillbox-ceiling.svg",
+        "map/map-bunker-pillbox-chamber-floor-01.svg",
+        "map/map-bunker-pillbox-chamber-ceiling-01.svg",
+        "map/map-building-pillbox-bunker-floor-01.svg",
+    ],
+
+    barracks: [
+        "map/map-building-barracks-ceiling-01.svg",
+        "map/map-building-barracks-floor-01.svg",
     ],
 };
