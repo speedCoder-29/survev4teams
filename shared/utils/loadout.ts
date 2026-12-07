@@ -67,7 +67,9 @@ export const loadout = {
     validate: (userLoadout: Loadout): Loadout => {
         const getGameType = (type: string, gameType: string, defaultValue: string) => {
             const def = GameObjectDefs.typeToDefSafe(gameType);
-            if (def && def.type == type) {
+            // anything no longer allowed (a loot melee, a prop costume, ...) falls back to the default,
+            // which also clears it out of loadouts saved before it was taken out
+            if (def && def.type == type && customizableItems().has(gameType)) {
                 return gameType;
             }
             return defaultValue;

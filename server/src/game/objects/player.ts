@@ -4293,13 +4293,14 @@ export class Player extends BaseGameObject {
         }
     }
 
-    setLoadout(loadout: net.JoinMsg["loadout"], useDefaultUnlocks?: boolean) {
+    setLoadout(loadout: net.JoinMsg["loadout"], _useDefaultUnlocks?: boolean) {
         const defaltUnlocks = new Set([...UnlockDefs.unlock_default.unlocks, ...customizableItems()]);
         /**
          * Checks if an item is present in the player's loadout
          */
         const isItemInLoadout = (item: string, category: string) => {
-            if (useDefaultUnlocks && !defaltUnlocks.has(item)) return false;
+            // checked for everyone, also logged in players whose saved loadout predates an item being taken out
+            if (!defaltUnlocks.has(item)) return false;
 
             const def = GameObjectDefs.typeToDefSafe(item);
             if (!def || def.type !== category) return false;
