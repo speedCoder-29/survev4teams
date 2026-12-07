@@ -952,7 +952,16 @@ export class Application {
             server_crashed: this.localization.translate("index-server-crashed"),
             server_restart: this.localization.translate("index-server-restart"),
         };
-        return errMap[err] || errMap[fallback]!;
+        const key = errMap[err] ? err : fallback;
+        // couldn't reach or stay in a game: a page refresh usually sorts it out
+        const connectionErrors: Array<FindGameError | GameWsDisconnectReason> = [
+            "find_game_failed",
+            "full",
+            "join_game_failed",
+            "host_closed",
+        ];
+        const text = errMap[key]!;
+        return connectionErrors.includes(key) ? `${text} (refresh page)` : text;
     }
 
     onJoinGameError(err: FindGameError) {

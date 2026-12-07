@@ -115,6 +115,9 @@ const BOT_NAMES = [
 /** Turns up about once in 5000 bots (in roughly 1 full game in 60). */
 const RARE_BOT_NAME = "poop";
 
+/** Odd picks for a random bot: staff and award outfits, and a leader outfit with no faction to lead. */
+const BOT_SKIP_OUTFITS = new Set(["outfitDev", "outfitMaintainer", "outfitEvent", "outfitPurpleLeader"]);
+
 /** Every cosmetic a player can pick, by kind: each bot rolls a whole random loadout from these. */
 const LOADOUT_POOL = (() => {
     const pool: Record<string, string[]> = { outfit: [], melee: [], heal_effect: [], boost_effect: [], emote: [] };
@@ -122,6 +125,7 @@ const LOADOUT_POOL = (() => {
         const def = GameObjectDefs.typeToDefSafe(type) as { type: string; teamId?: number } | undefined;
         // faction outfits only fit one team and the server swaps them for the plain outfit on any other
         if (!def || !pool[def.type] || (def.type === "outfit" && def.teamId)) continue;
+        if (BOT_SKIP_OUTFITS.has(type)) continue;
         pool[def.type].push(type);
     }
     return pool;
