@@ -21,7 +21,7 @@ import { Game } from "./game.ts";
 import { helpers } from "./helpers.ts";
 import { InputHandler } from "./input.ts";
 import { InputBinds, InputBindUi } from "./inputBinds.ts";
-import { BOT_MATCH_MODES, defaultBotsFor, maxBotsFor } from "./offline/offlineModes.ts";
+import { BOT_MATCH_MODES, defaultBotsFor, LAG_WARNING_BOTS, maxBotsFor } from "./offline/offlineModes.ts";
 import { makeOfflineUrl } from "./offline/workerConnection.ts";
 import { PingTest } from "./pingTest.ts";
 import { proxy } from "./proxy.ts";
@@ -782,6 +782,11 @@ export class Application {
         const modeSelect = $<HTMLSelectElement>("#bot-mode-select");
         const countSlider = $<HTMLInputElement>("#bot-count-slider");
         const countValue = $("#bot-count-value");
+        const lagWarning = $("#bot-count-warning");
+        const showCount = (count: number) => {
+            countValue.text(`${count}`);
+            lagWarning.css("display", count > LAG_WARNING_BOTS ? "block" : "none");
+        };
         const levelSlider = $<HTMLInputElement>("#bot-level-slider");
         const levelValue = $("#bot-level-value");
 
@@ -798,7 +803,7 @@ export class Application {
             const count = this.getBotCount(mode.mapName, mode.teamMode);
             countSlider.attr("max", maxBotsFor(mode.mapName));
             countSlider.val(`${count}`);
-            countValue.text(`${count}`);
+            showCount(count);
         };
         refreshCount();
 
@@ -809,7 +814,7 @@ export class Application {
         countSlider.on("input", () => {
             const count = Number(countSlider.val());
             this.config.set("botCount", count);
-            countValue.text(`${count}`);
+            showCount(count);
         });
 
         const level = Math.min(Math.max(this.config.get("botLevel")!, 1), 10);

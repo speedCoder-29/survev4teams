@@ -90,7 +90,7 @@ export class PlayerBarn {
     newPlayers: Player[] = [];
     deletedPlayers: number[] = [];
     killedPlayers: Player[] = [];
-    groupIdAllocator = new IDAllocator(255);
+    groupIdAllocator = new IDAllocator(1023);
     aliveCountDirty = false;
 
     emotes: Emote[] = [];

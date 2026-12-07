@@ -16,9 +16,9 @@ const CUSTOMIZABLE_TYPES = new Set(["outfit", "melee", "emote", "heal_effect", "
 let customizable: Set<string> | undefined;
 
 /**
- * Every cosmetic a player may put in their loadout: anything with a rarity, plus every unlock and
- * pass reward. Everyone has all of these (no account or unlocking needed). Role-only gear (leader
- * outfits, role melees) and plain loot melees have no rarity and stay out.
+ * Every cosmetic a player may put in their loadout: anything with a rarity, every unlock and pass
+ * reward, and every outfit and melee. Everyone has all of these (no account or unlocking needed).
+ * Only the outfits handed out by roles (leader outfits, the role "Basic Outfit"s) stay out.
  */
 export function customizableItems(): Set<string> {
     if (customizable) return customizable;
@@ -28,9 +28,12 @@ export function customizableItems(): Set<string> {
     ]);
     customizable = new Set(
         GameObjectDefs.getAllTypes().filter((type) => {
-            const def = GameObjectDefs.typeToDefSafe(type) as { type: string; rarity?: number } | undefined;
+            const def = GameObjectDefs.typeToDefSafe(type) as
+                | { type: string; rarity?: number; noDrop?: boolean }
+                | undefined;
             if (!def || !CUSTOMIZABLE_TYPES.has(def.type)) return false;
-            return def.rarity !== undefined || fromUnlocks.has(type);
+            if (def.rarity !== undefined || fromUnlocks.has(type)) return true;
+            return (def.type === "outfit" && !def.noDrop) || def.type === "melee";
         }),
     );
     return customizable;

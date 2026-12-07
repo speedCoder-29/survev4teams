@@ -7296,6 +7296,14 @@ input [type="image"]:focus {
     cursor: pointer;
 }
 
+#bot-match-options .bot-match-warning {
+    margin: 2px 0 6px;
+    color: #ffb400;
+    font-size: 12px;
+    font-weight: bold;
+    text-align: center;
+}
+
 #bot-match-options .bot-match-value {
     width: 28px;
     text-align: right;

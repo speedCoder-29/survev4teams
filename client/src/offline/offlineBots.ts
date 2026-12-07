@@ -17,10 +17,6 @@ import { NoOpSocket } from "../../../server/src/game/socket.ts";
 import type { BulletDef } from "../../../shared/defs/gameObjects/bulletDefs.ts";
 import type { GunDef } from "../../../shared/defs/gameObjects/gunDefs.ts";
 import type { MeleeDef } from "../../../shared/defs/gameObjects/meleeDefs.ts";
-import { MeleeDefs } from "../../../shared/defs/gameObjects/meleeDefs.ts";
-import { OutfitDefs } from "../../../shared/defs/gameObjects/outfitDefs.ts";
-import { PassDefs } from "../../../shared/defs/gameObjects/passDefs.ts";
-import { UnlockDefs } from "../../../shared/defs/gameObjects/unlockDefs.ts";
 import type { ObstacleDef } from "../../../shared/defs/mapObjects/obstacles/obstacleDefs.ts";
 import { Puzzles } from "../../../shared/defs/puzzles.ts";
 import { GameObjectDefs, MapObjectDefs } from "../../../shared/defs/register.ts";
@@ -29,6 +25,7 @@ import * as net from "../../../shared/net/net.ts";
 import { ObjectType } from "../../../shared/net/objectSerializeFns.ts";
 import { coldet } from "../../../shared/utils/coldet.ts";
 import { collider } from "../../../shared/utils/collider.ts";
+import { customizableItems } from "../../../shared/utils/loadout.ts";
 import { math } from "../../../shared/utils/math.ts";
 import { util } from "../../../shared/utils/util.ts";
 import { v2, type Vec2 } from "../../../shared/utils/v2.ts";
@@ -118,15 +115,17 @@ const BOT_NAMES = [
 /** Turns up about once in 5000 bots (in roughly 1 full game in 60). */
 const RARE_BOT_NAME = "poop";
 
-const outfits = Object.keys(OutfitDefs).filter((o) => UnlockDefs.unlock_default.unlocks.includes(o));
-/** Outfits unlocked through the pass: about half the bots wear one of these. */
-const passOutfits = [
-    ...new Set(
-        Object.values(PassDefs).flatMap((pass) => pass.items.map((i) => i.item).filter((item) => item in OutfitDefs)),
-    ),
-];
-const PASS_OUTFIT_CHANCE = 0.5;
-const melees = Object.keys(MeleeDefs).filter((m) => UnlockDefs.unlock_default.unlocks.includes(m));
+/** Every cosmetic a player can pick, by kind: each bot rolls a whole random loadout from these. */
+const LOADOUT_POOL = (() => {
+    const pool: Record<string, string[]> = { outfit: [], melee: [], heal_effect: [], boost_effect: [], emote: [] };
+    for (const type of customizableItems()) {
+        const def = GameObjectDefs.typeToDefSafe(type) as { type: string; teamId?: number } | undefined;
+        // faction outfits only fit one team and the server swaps them for the plain outfit on any other
+        if (!def || !pool[def.type] || (def.type === "outfit" && def.teamId)) continue;
+        pool[def.type].push(type);
+    }
+    return pool;
+})();
 
 const { WeaponSlot, Input } = GameConfig;
 const GUN_SLOTS = [WeaponSlot.Primary, WeaponSlot.Secondary];
@@ -6303,11 +6302,11 @@ export class OfflineBotManager {
         joinMsg.bot = true;
         joinMsg.isMobile = false;
         joinMsg.loadout = {
-            outfit: util.randomItem(outfits),
-            melee: util.randomItem(melees),
-            heal: "heal_basic",
-            boost: "boost_basic",
-            emotes: [],
+            outfit: util.randomItem(LOADOUT_POOL.outfit),
+            melee: util.randomItem(LOADOUT_POOL.melee),
+            heal: util.randomItem(LOADOUT_POOL.heal_effect),
+            boost: util.randomItem(LOADOUT_POOL.boost_effect),
+            emotes: Array.from({ length: GameConfig.EmoteSlot.Count }, () => util.randomItem(LOADOUT_POOL.emote)),
         };
 
         const client = this.game.clientBarn.addClientWithPlayer(
@@ -6320,12 +6319,6 @@ export class OfflineBotManager {
             joinMsg,
         );
         if (!client?.player) return;
-
-        // the server only lets guests join in default outfits, so a pass skin goes on after joining
-        if (passOutfits.length && Math.random() < PASS_OUTFIT_CHANCE) {
-            client.player.setOutfit(util.randomItem(passOutfits));
-            client.player.loadout.outfit = client.player.outfit;
-        }
 
         // nobody is listening on the other end, so skip serializing network updates for bots
         client.sendMsgs = () => {

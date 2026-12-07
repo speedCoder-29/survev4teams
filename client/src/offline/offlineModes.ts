@@ -24,9 +24,13 @@ export const BOT_MATCH_MODES: BotMatchMode[] = [
 
 /**
  * Most players an offline match can hold, on any map (the worker raises the map's own limit to fit).
- * Hard ceiling is 255: faction modes send every player's status in one list with an 8 bit length.
+ * Player lists, team and group ids go over the network in 16 bits and the server hands out up to
+ * 1023 group ids, so this could go higher; past a few hundred the browser just can't keep up.
  */
-export const MAX_MATCH_PLAYERS = 200;
+export const MAX_MATCH_PLAYERS = 401;
+
+/** Above this many bots most computers start to lag, so the menu shows a warning. */
+export const LAG_WARNING_BOTS = 200;
 
 /** Most bots a mode can hold (everyone but the human player). */
 export function maxBotsFor(_mapName: string): number {
