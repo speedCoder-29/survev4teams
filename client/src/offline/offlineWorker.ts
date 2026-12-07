@@ -8,7 +8,8 @@ import { ClientSocket } from "../../../server/src/game/socket.ts";
 import { type MapDefKey, MapDefs } from "../../../shared/defs/mapDefs.ts";
 import type { TeamMode } from "../../../shared/gameConfig.ts";
 import type { GameWsDisconnectReason } from "../../../shared/types/api.ts";
-import { OfflineBotManager } from "./offlineBots.ts";
+import { balancedBotLevel, OfflineBotManager } from "./offlineBots.ts";
+import { BALANCED_BOT_LEVEL } from "./offlineModes.ts";
 import type { OfflineFromWorker, OfflineToWorker } from "./workerConnection.ts";
 
 function post(msg: OfflineFromWorker, transfer: Transferable[] = []) {
@@ -43,6 +44,7 @@ class WorkerSocket extends ClientSocket<Client> {
 let game: Game | undefined;
 let bots: OfflineBotManager | undefined;
 let botCount = 0;
+let balanced = false;
 let playerJoined = false;
 const socket = new WorkerSocket();
 const intervals: ReturnType<typeof setInterval>[] = [];
@@ -77,7 +79,8 @@ self.onmessage = (e: MessageEvent<OfflineToWorker>) => {
             botCount = msg.botCount;
             // offline matches add their own bots; the multiplayer lobby filler stays off
             game.botFiller = undefined;
-            bots = new OfflineBotManager(game, msg.botLevel);
+            balanced = msg.botLevel === BALANCED_BOT_LEVEL;
+            bots = new OfflineBotManager(game, balanced ? 5 : msg.botLevel);
 
             game.joinTokens.set(msg.joinToken, {
                 type: "join",
@@ -119,7 +122,7 @@ self.onmessage = (e: MessageEvent<OfflineToWorker>) => {
             if (!playerJoined && socket.getUserData()) {
                 playerJoined = true;
                 const botsStart = performance.now();
-                bots?.addBots(botCount);
+                bots?.addBots(botCount, balanced ? balancedBotLevel : undefined);
                 console.log(
                     `[offline] added ${bots?.bots.length} bots in ${Math.round(performance.now() - botsStart)}ms`,
                 );

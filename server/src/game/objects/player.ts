@@ -369,8 +369,21 @@ export class PlayerBarn {
 
                     if (!finalPlayers.length) continue;
 
-                    const randomPlayer = util.randomItem(finalPlayers);
-                    randomPlayer.promoteToRole(scheduledRole.role);
+                    // big faction teams get two of every role, except for the commander
+                    // counts everyone who joined the team, so early deaths don't take the second one away
+                    const teamSize = finalPlayers[0].team?.players.length ?? 0;
+                    const count = this.game.map.factionMode
+                            && scheduledRole.role !== "leader"
+                            && teamSize >= GameConfig.player.doubleRolesTeamSize
+                        ? 2
+                        : 1;
+
+                    const candidates = [...finalPlayers];
+                    for (let j = 0; j < count && candidates.length; j++) {
+                        const randomPlayer = util.randomItem(candidates);
+                        util.removeFrom(candidates, randomPlayer);
+                        randomPlayer.promoteToRole(scheduledRole.role);
+                    }
                 }
             }
         }

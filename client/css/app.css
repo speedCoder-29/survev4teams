@@ -7305,7 +7305,7 @@ input [type="image"]:focus {
 }
 
 #bot-match-options .bot-match-value {
-    width: 28px;
+    min-width: 28px;
     text-align: right;
     font-weight: bold;
 }

@@ -4,7 +4,7 @@ import { NoOpSocket } from "./socket.ts";
 
 /**
  * Fills a multiplayer lobby with bots (for maps with `gameMode.botFill`).
- * Once real players are in, it waits until `delay` seconds pass with nobody new joining, then
+ * Once the first real player has been in the match for `delay` seconds, it
  * tops the match up to `fillTo` players (the map's player limit if unset) with bots. `level` is
  * either one level for every bot or "balanced" (a spread of levels centred on 5). The bots are the
  * same ones the offline mode uses. If every real player leaves, the match is ended instead of
@@ -14,8 +14,7 @@ export class BotFiller {
     bots?: OfflineBotManager;
     filled = false;
 
-    private humans = 0;
-    private quietFor = 0;
+    private waited = 0;
     private noHumansFor = 0;
 
     constructor(
@@ -31,13 +30,9 @@ export class BotFiller {
         if (!this.filled) {
             const humans = game.playerBarn.players.length;
             if (humans === 0) return false;
-            // the clock restarts every time someone new joins
-            if (humans !== this.humans) {
-                this.humans = humans;
-                this.quietFor = 0;
-            }
-            this.quietFor += dt;
-            if (this.quietFor < this.delay || !game.canJoin) return false;
+            // counts from the first player joining; later joiners don't restart it
+            this.waited += dt;
+            if (this.waited < this.delay || !game.canJoin) return false;
 
             const target = Math.min(this.fillTo ?? Infinity, game.map.mapDef.gameMode.maxPlayers);
             const free = target - game.aliveCount;

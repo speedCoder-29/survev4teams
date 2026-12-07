@@ -29,6 +29,9 @@ export const BOT_MATCH_MODES: BotMatchMode[] = [
  */
 export const MAX_MATCH_PLAYERS = 401;
 
+/** Bot level slider value meaning "balanced": each bot gets its own level, mostly around 5. */
+export const BALANCED_BOT_LEVEL = 11;
+
 /** Above this many bots most computers start to lag, so the menu shows a warning. */
 export const LAG_WARNING_BOTS = 200;
 

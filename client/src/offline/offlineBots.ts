@@ -1437,7 +1437,33 @@ export class SquadComms {
     private nextId = 1;
     private pruneTimer = 0;
 
-    constructor(readonly game: Game) {}
+    /** leftover gear far off that a bot is already on its way to */
+    fetching = new Map<Loot, { by: Player; until: number }>();
+    /** which emote of a real player each bot is about to answer, and when */
+    replies = new Map<Player, { type: string; at: number }>();
+
+    constructor(readonly game: Game) {
+        // emotes are wiped after every network sync, which can come before our next update: read them first
+        const barn = game.playerBarn;
+        const flush = barn.flush.bind(barn);
+        barn.flush = () => {
+            this.hearEmotes();
+            flush();
+        };
+    }
+
+    /** A real player emoted: the two closest bots on their team answer after a moment. */
+    private planReplies(from: Player, type: string) {
+        if (from.bot || !this.game.isTeamMode || !LOADOUT_POOL.emote.includes(type)) return;
+        this.game.playerBarn.livingPlayers
+            .filter((o) =>
+                o.bot && !o.downed && o.teamId === from.teamId && util.sameLayer(o.layer, from.layer)
+                && v2.distance(o.pos, from.pos) < 22
+            )
+            .sort((a, b) => v2.distance(a.pos, from.pos) - v2.distance(b.pos, from.pos))
+            .slice(0, 2)
+            .forEach((o) => this.replies.set(o, { type, at: this.time + util.random(0.6, 1.8) }));
+    }
 
     /** The airdrop crate at a drop spot: still locked, or opened and waiting to be broken. */
     dropCrate(pos: Vec2): Obstacle | undefined {
@@ -1477,24 +1503,7 @@ export class SquadComms {
             if (pl.dead || this.time - shot.time > 8) this.gunfire.delete(pl);
         }
 
-        // turn new pings / team emotes into calls the bots of that group can react to
-        for (const e of this.game.playerBarn.emotes) {
-            if (this.seenEmotes.has(e)) continue;
-            this.seenEmotes.add(e);
-            const type = e.type.startsWith("emote_ammo") ? "ammo" : PING_TO_CALL[e.type];
-            if (!type) continue;
-            const from = this.game.objectRegister.getById(e.playerId);
-            if (from?.__type !== ObjectType.Player || from.dead) continue;
-            const list = this.calls.get(from.groupId) ?? [];
-            list.push({
-                id: this.nextId++,
-                type,
-                pos: e.isPing ? v2.copy(e.pos) : v2.copy(from.pos),
-                from,
-                time: this.time,
-            });
-            this.calls.set(from.groupId, list);
-        }
+        this.hearEmotes();
 
         this.pruneTimer -= dt;
         if (this.pruneTimer <= 0) {
@@ -1519,6 +1528,36 @@ export class SquadComms {
             for (const [id, p] of this.exploring) {
                 if (p.dead) this.exploring.delete(id);
             }
+            for (const [loot, f] of this.fetching) {
+                if (loot.destroyed || f.until < this.time) this.fetching.delete(loot);
+            }
+            for (const [p] of this.replies) {
+                if (p.dead) this.replies.delete(p);
+            }
+        }
+    }
+
+    /** Turns new pings / team emotes into calls the bots of that group can react to. */
+    private hearEmotes() {
+        for (const e of this.game.playerBarn.emotes) {
+            if (this.seenEmotes.has(e)) continue;
+            this.seenEmotes.add(e);
+            const type = e.type.startsWith("emote_ammo") ? "ammo" : PING_TO_CALL[e.type];
+            const from = this.game.objectRegister.getById(e.playerId);
+            if (from?.__type !== ObjectType.Player || from.dead) continue;
+            if (!type) {
+                if (!e.isPing) this.planReplies(from, e.type);
+                continue;
+            }
+            const list = this.calls.get(from.groupId) ?? [];
+            list.push({
+                id: this.nextId++,
+                type,
+                pos: e.isPing ? v2.copy(e.pos) : v2.copy(from.pos),
+                from,
+                time: this.time,
+            });
+            this.calls.set(from.groupId, list);
         }
     }
 
@@ -1649,6 +1688,7 @@ const STACKING_LOOT = new Set(["ammo", "heal", "boost", "throwable", "scope"]);
 
 /** what a bot might feel, and the emotes that show it */
 const FEELINGS = {
+    hello: ["emote_happyface", "emote_thumbsup", "emote_sunglassface"],
     proud: ["emote_happyface", "emote_flex", "emote_thumbsup", "emote_joyface", "emote_sunglassface", "emote_gg"],
     cocky: ["emote_teabag", "emote_dabface", "emote_headshotface"],
     grief: ["emote_sadface", "emote_sobface", "emote_tombstone"],
@@ -1852,6 +1892,8 @@ class OfflineBot {
     /** game time we last saw an enemy or got hurt */
     lastThreatAt = -Infinity;
     lastHealth = 100;
+    /** found nothing left to open anywhere: no need to search the whole map again before this */
+    pickedCleanUntil = 0;
     /** time spent pressing pickup on the loot target while in reach */
     lootReachTime = 0;
     /** time spent at the loot target's pile trying to get it out from under other items */
@@ -1894,11 +1936,20 @@ class OfflineBot {
     /** the kind of melee we need to break into a sealed room (a sledgehammer for stone), while it lasts */
     breachNeed?: { stone: boolean; until: number };
     /** how much this bot shows its feelings with emotes (a few never do) */
-    chatty = Math.random() < 0.15 ? 0 : util.random(0.3, 1);
+    chatty = Math.random() < 0.05 ? 0 : util.random(0.5, 1);
     emoteAt = -Infinity;
     feelTimer = 0;
     /** what things looked like last tick, to notice what just happened */
-    private mood?: { kills: number; downed: boolean; mates: Player[]; readiness: number; won: boolean };
+    private mood?: {
+        kills: number;
+        downed: boolean;
+        mates: Player[];
+        readiness: number;
+        won: boolean;
+        health: number;
+    };
+    /** when to say hello to a real player in our squad (once, shortly after we spawn) */
+    private helloAt?: number;
 
     constructor(
         readonly player: Player,
@@ -2885,7 +2936,7 @@ class OfflineBot {
         const gunRange = noGunNow && sk.smartLoot ? sk.lootRange * 1.8 : sk.lootRange;
         const range = gunsOnly ? (sk.smartLoot ? 22 : 15) : gunRange;
         let best: Loot | undefined;
-        let bestScore = this.lootTarget ? this.scoreLoot(this.lootTarget) + 5 : 0;
+        let bestScore = this.lootTarget ? Math.max(0, this.scoreLoot(this.lootTarget) + 5) : 0;
         const objs = this.game.grid.intersectCollider(collider.createCircle(p.pos, range));
         // on our way down to a bunker: only what's right on the way or really worth it, then down we go
         const ex = this.exploreTarget;
@@ -3044,11 +3095,16 @@ class OfflineBot {
         // nothing within the usual reach: look much further out (across the map if need be) rather than wander
         // about at random. Last of all, help out in a building someone else is already on
         // down in a bunker or cellar: finish it before heading back up (it's a long way back down)
-        let best = this.bunkerLeft(cur);
-        const near = sk.crateRange * 2.2 + 10;
-        for (const [range, share] of [[near, false], [near * 2.5, false]] as const) {
-            if (best) break;
-            best = this.bestExplore(range, cur, share);
+        let best: Obstacle | undefined;
+        // (a map that was picked clean a moment ago still is: don't search all of it again just yet)
+        if (cur || now >= this.pickedCleanUntil) {
+            best = this.bunkerLeft(cur);
+            const near = sk.crateRange * 2.2 + 10;
+            for (const [range, share] of [[near, false], [near * 2.5, false], [near * 6, true]] as const) {
+                if (best) break;
+                best = this.bestExplore(range, cur, share);
+            }
+            if (!best) this.pickedCleanUntil = now + 8;
         }
         if (best !== cur) {
             release();
@@ -3057,6 +3113,35 @@ class OfflineBot {
                 comms.exploring.set(best.__id, p);
             }
         }
+        if (!best) this.pickLeftovers();
+    }
+
+    /** Nothing left to open anywhere: fetch the best gear others left lying about further out. */
+    pickLeftovers() {
+        const p = this.player;
+        let best: Loot | undefined;
+        let bestScore = -Infinity;
+        for (const o of this.game.lootBarn.loots) {
+            if (o.destroyed || !util.sameLayer(o.layer, p.layer) || this.ignored.has(o.__id)) continue;
+            const d = v2.distance(p.pos, o.pos);
+            if (d > 150) continue;
+            const value = this.lootValue(o);
+            const score = value - d * 0.3;
+            if (value < 15 || score <= bestScore || this.isOthersLoot(o) || this.zoneUnsafe(o.pos)) continue;
+            if (this.rivalsFor(o.pos, d, 12) > 0) continue;
+            const other = this.comms.fetching.get(o);
+            if (other && other.by !== p && !other.by.dead && other.until > this.comms.time) continue;
+            bestScore = score;
+            best = o;
+        }
+        if (!best) return;
+        this.lootTarget = best;
+        // a long walk gets the time it takes, and nobody else sets off for the same thing meanwhile
+        const walk = v2.distance(p.pos, best.pos) / 8;
+        this.lootTimer = -walk;
+        this.comms.fetching.set(best, { by: p, until: this.comms.time + walk + 5 });
+        this.lootReachTime = 0;
+        this.pileTime = 0;
     }
 
     /** Down in a bunker: its nearest unopened container (by the walk there) out past crate reach, if any. */
@@ -3124,14 +3209,17 @@ class OfflineBot {
             // a cluster of crates (a building, a crate yard) is worth the walk
             let cluster = 0;
             for (const other of containers) {
-                if (other !== o && other.layer === o.layer && v2.distance(other.pos, o.pos) < 10) cluster++;
+                if (other !== o && other.layer === o.layer && v2.distance(other.pos, o.pos) < 10 && ++cluster >= 5) {
+                    break;
+                }
             }
             let score = Math.min(cluster, 5) * 5 - d * 0.6 - o.health / 25 + (o === cur ? 6 : 0);
             // and what's likely inside, for what we need (a gun locker when unarmed, a chest any time)
             score += this.containerBonus(o);
             // someone's on it already: worth joining only where there's plenty left (a big building)
             if (shared) score += this.sharePenalty(o);
-            if (score <= bestScore) continue;
+            // (can't win even with everything below in its favour)
+            if (score + 8 + ((o.layer & 1) === 1 ? 24 : 0) <= bestScore) continue;
             // a building nobody has opened anything in yet has all its loot still inside
             if (o.parentBuilding) score += this.freshness(o.parentBuilding) * 16 - 8;
             // a bunker or cellar: the best loot on the map, and a whole site of it once we're down there
@@ -4479,8 +4567,25 @@ class OfflineBot {
             mates: mates.filter((o) => !o.dead),
             readiness: this.readiness,
             won,
+            health: p.health,
         };
+        this.helloAt ??= now + util.random(2, 6);
         if (!m) return;
+
+        // a real player on our team emoted at us: answer with the same one, or something friendly
+        const reply = this.comms.replies.get(p);
+        if (reply && now >= reply.at) {
+            this.comms.replies.delete(p);
+            if (!p.downed && !(this.target && this.targetVisible)) {
+                const friendly = FEELINGS[Math.random() < 0.5 ? "happy" : "hello"];
+                this.emoteAt = now;
+                this.game.playerBarn.addEmote(
+                    Math.random() < 0.5 ? reply.type : util.randomItem([...friendly]),
+                    p.__id,
+                );
+                return;
+            }
+        }
         if (won && !m.won && alive.length < this.comms.peakPlayers) {
             this.emoteAt = -Infinity;
             this.express("victory", 2);
@@ -4495,12 +4600,15 @@ class OfflineBot {
             this.express("grief", 0.8);
         } else if (this.readiness > m.readiness + 0.12 && this.readiness > 0.5) {
             // a big upgrade (a good gun, level 3 armour)
-            this.express("happy", 0.35);
-        } else if (p.health < this.lastTickHealth - 4 && !this.target && now - this.lastThreatAt > 3) {
+            this.express("happy", 0.6);
+        } else if (p.health < m.health - 4 && !this.target) {
             // shot by someone we can't see
-            this.express("confused", 0.25);
+            this.express("confused", 0.5);
+        } else if (now >= this.helloAt) {
+            this.helloAt = Infinity;
+            if (mates.some((o) => !o.bot && !o.dead && v2.distance(o.pos, p.pos) < 25)) this.express("hello", 2);
         } else if (
-            now > 90 && now - Math.max(this.lastThreatAt, 0) > 60 && now - this.emoteAt > 90 && Math.random() < 0.001
+            now > 60 && now - Math.max(this.lastThreatAt, 0) > 30 && now - this.emoteAt > 60 && Math.random() < 0.005
         ) {
             // nothing's happened for ages
             this.express("bored", 0.5);

@@ -2,7 +2,7 @@
 // instead of a game server over a WebSocket.
 
 import { Connection, ConnectionState } from "../../../shared/net/connection.ts";
-import { defaultBotsFor, maxBotsFor } from "./offlineModes.ts";
+import { BALANCED_BOT_LEVEL, defaultBotsFor, maxBotsFor } from "./offlineModes.ts";
 
 export type OfflineToWorker =
     | { type: "create"; teamMode: number; mapName: string; botCount: number; botLevel: number; joinToken: string }
@@ -47,7 +47,7 @@ export class WorkerConnection extends Connection {
         const mapName = params.get("map") || "main";
         const requested = Number(params.get("bots")) || defaultBotsFor(mapName, teamMode);
         const botCount = Math.min(Math.max(1, Math.floor(requested)), maxBotsFor(mapName));
-        const botLevel = Math.min(Math.max(1, Math.round(Number(params.get("level")) || 5)), 10);
+        const botLevel = Math.min(Math.max(1, Math.round(Number(params.get("level")) || 5)), BALANCED_BOT_LEVEL);
 
         this.worker = new Worker(new URL("./offlineWorker.ts", import.meta.url), {
             type: "module",

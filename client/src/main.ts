@@ -21,7 +21,13 @@ import { Game } from "./game.ts";
 import { helpers } from "./helpers.ts";
 import { InputHandler } from "./input.ts";
 import { InputBinds, InputBindUi } from "./inputBinds.ts";
-import { BOT_MATCH_MODES, defaultBotsFor, LAG_WARNING_BOTS, maxBotsFor } from "./offline/offlineModes.ts";
+import {
+    BALANCED_BOT_LEVEL,
+    BOT_MATCH_MODES,
+    defaultBotsFor,
+    LAG_WARNING_BOTS,
+    maxBotsFor,
+} from "./offline/offlineModes.ts";
 import { makeOfflineUrl } from "./offline/workerConnection.ts";
 import { PingTest } from "./pingTest.ts";
 import { proxy } from "./proxy.ts";
@@ -817,13 +823,16 @@ export class Application {
             showCount(count);
         });
 
-        const level = Math.min(Math.max(this.config.get("botLevel")!, 1), 10);
+        // the last stop past level 10 is "Balanced": a spread of levels, mostly around 5
+        const levelText = (lvl: number) => (lvl === BALANCED_BOT_LEVEL ? "Balanced" : `${lvl}`);
+        const level = Math.min(Math.max(this.config.get("botLevel")!, 1), BALANCED_BOT_LEVEL);
+        levelSlider.attr("max", BALANCED_BOT_LEVEL);
         levelSlider.val(`${level}`);
-        levelValue.text(`${level}`);
+        levelValue.text(levelText(level));
         levelSlider.on("input", () => {
             const lvl = Number(levelSlider.val());
             this.config.set("botLevel", lvl);
-            levelValue.text(`${lvl}`);
+            levelValue.text(levelText(lvl));
         });
     }
 

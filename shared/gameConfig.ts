@@ -230,6 +230,7 @@ export const GameConfig = {
         killLeaderMinKills: 3,
         minSpawnRad: 25,
         perkModeRoleSelectDuration: 20,
+        doubleRolesTeamSize: 50, // faction teams this big get 2 of every role besides the leader
 
         /* STRIP_FROM_PROD_CLIENT:START */
         defaultItems: {
