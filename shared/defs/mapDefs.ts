@@ -155,6 +155,12 @@ export interface MapDef {
         perkModeRoles?: string[];
         turkeyMode?: boolean;
         spookyKillSounds?: boolean;
+        // per-mode gas tweaks; modes without this use the default gas exactly
+        gas?: {
+            centerPull?: number; // 0..1, how far each new safe zone is pulled toward the map center
+            slowAfterClosures?: number; // number of closures before slowMult kicks in
+            slowMult?: number; // multiplies the wait and move time of every later stage
+        };
     };
     gameConfig: {
         planes: {

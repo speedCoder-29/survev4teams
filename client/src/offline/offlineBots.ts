@@ -1104,6 +1104,22 @@ export class SquadComms {
         return g;
     }
 
+    private _siteLeft = new Map<Structure, { at: number; worth: number }>();
+    /** How much is left to open down in a bunker (refreshed every few seconds): 2 per container, up to 24. */
+    siteLeft(game: Game, st: Structure, isContainer: (o: Obstacle) => boolean): number {
+        const c = this._siteLeft.get(st);
+        if (c && this.time - c.at < 3) return c.worth;
+        let n = 0;
+        const min = v2.add(st.pos, st.bounds.min);
+        const max = v2.add(st.pos, st.bounds.max);
+        for (const o of game.grid.intersectCollider(collider.createAabb(min, max))) {
+            if (o.__type === ObjectType.Obstacle && !o.dead && (o.layer & 1) === 1 && isContainer(o)) n++;
+        }
+        const worth = Math.min(n * 2, 24);
+        this._siteLeft.set(st, { at: this.time, worth });
+        return worth;
+    }
+
     /** A wall came down (we broke into a sealed room): rebuild the grids it was part of. */
     forgetGridsAt(pos: Vec2) {
         const inside = (g: UnderGrid) => pos.x > g.min.x && pos.y > g.min.y && pos.x < g.max.x && pos.y < g.max.y;
@@ -2860,6 +2876,9 @@ class OfflineBot {
         let best: Loot | undefined;
         let bestScore = this.lootTarget ? this.scoreLoot(this.lootTarget) + 5 : 0;
         const objs = this.game.grid.intersectCollider(collider.createCircle(p.pos, range));
+        // on our way down to a bunker: only what's right on the way or really worth it, then down we go
+        const ex = this.exploreTarget;
+        const trip = !!ex && (ex.layer & 1) === 1 && (p.layer & 1) === 0;
         for (const o of objs) {
             if (o.__type !== ObjectType.Loot) continue;
             if (o.destroyed || !util.sameLayer(o.layer, p.layer) || this.ignored.has(o.__id)) continue;
@@ -2870,6 +2889,7 @@ class OfflineBot {
             ) continue;
             const score = this.scoreLoot(o);
             if (score <= bestScore) continue;
+            if (trip && score < 30 && v2.distance(p.pos, o.pos) > 10) continue;
             if (this.isOthersLoot(o) || this.zoneUnsafe(o.pos)) continue;
             bestScore = score;
             best = o;
@@ -2929,6 +2949,7 @@ class OfflineBot {
             if (!util.sameLayer(o.layer, p.layer) || this.ignored.has(o.__id)) continue;
             const mine = !!this.sweep && o.parentBuilding === this.sweep;
             if ((v2.distance(p.pos, o.pos) > crateRange && !mine) || !this.isContainer(o)) continue;
+            if (trip && v2.distance(p.pos, o.pos) > 8) continue;
             let score = this.scoreCrate(o, noGun);
             // (cheap checks first: most candidates lose on the basics)
             if (score + (mine ? 18 : 0) <= bestCrateScore || this.isOthersCrate(o) || this.zoneUnsafe(o.pos)) continue;
@@ -3102,6 +3123,8 @@ class OfflineBot {
             if (score <= bestScore) continue;
             // a building nobody has opened anything in yet has all its loot still inside
             if (o.parentBuilding) score += this.freshness(o.parentBuilding) * 16 - 8;
+            // a bunker or cellar: the best loot on the map, and a whole site of it once we're down there
+            if ((o.layer & 1) === 1) score += this.siteWorth(o);
             // somebody else gets there first: go somewhere they aren't
             score -= this.rivalsFor(o.pos, d, 30) * 14;
             if (score > bestScore) {
@@ -3332,7 +3355,11 @@ class OfflineBot {
         if (!this.skill.smartLoot) return 50 - dist; // dumb bots: closest useful thing
         // finish the building we're in before wandering off for something across the street
         const here = this.sweep && this.inBuilding(this.sweep, loot.pos, loot.layer) ? 12 : 0;
-        return value - dist * 1.2 + here;
+        // somebody's a lot closer to it: they'll have it before we get there
+        const beaten = dist > 6
+            ? this.rivalsFor(loot.pos, dist, 12) * 15
+            : 0;
+        return value - dist * 1.2 + here - beaten;
     }
 
     /** True if a spot is inside a building's footprint (on its floor). */
@@ -3341,6 +3368,14 @@ class OfflineBot {
         const min = v2.add(b.bounds.min, b.pos);
         const max = v2.add(b.bounds.max, b.pos);
         return pos.x > min.x && pos.x < max.x && pos.y > min.y && pos.y < max.y;
+    }
+
+    /** How much an underground site (the bunker that container is in) has left to open: up to 24. */
+    siteWorth(o: Obstacle): number {
+        const b = o.parentBuilding;
+        const st = b?.parentStructure ?? b?.parentBuilding?.parentStructure;
+        if (!st) return 0;
+        return this.comms.siteLeft(this.game, st, (x) => this.isContainer(x));
     }
 
     /** Whether a melee breaks stone-plated (or else armour-plated) obstacles. */
@@ -3531,7 +3566,14 @@ class OfflineBot {
         // what we're doing right now: decided by priority in think(), re-decided at once if it no longer applies
         this.outsideZone = outsideZone;
         let intent = this.intent;
-        if (!this.intentValid(intent)) intent = this.chooseIntent();
+        if (!this.intentValid(intent)) {
+            // just picked it up / broke it open: line up the next one now rather than idle until we next think
+            if ((intent === "loot" || intent === "crate")) {
+                this.pickLoot();
+                this.pickExplore();
+            }
+            intent = this.chooseIntent();
+        }
 
         if (intent === "crawl") {
             move = this.crawl();

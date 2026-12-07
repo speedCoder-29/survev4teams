@@ -221,7 +221,7 @@ export class Gas {
         this.posNew = v2.copy(this.posOld);
         this.currentPos = v2.copy(this.posOld);
 
-        const stage = this._getStageData();
+        const stage = this._getStageData()!;
         this.radOld = 0.85 * this.mapSize;
         this.radNew = this.currentRad = stage.rad * this.mapSize;
         this.duration = stage.duration;
@@ -276,10 +276,21 @@ export class Gas {
         if (this.mode === GasMode.Waiting) {
             this.posOld = v2.copy(this.posNew);
 
-            this.posNew = v2.add(
-                this.posNew,
-                util.randomPointInCircle(this.radOld - this.radNew),
-            );
+            const maxOffset = this.radOld - this.radNew;
+            this.posNew = v2.add(this.posNew, util.randomPointInCircle(maxOffset));
+
+            // optional per-mode pull toward the map center: blend the random spot with
+            // the closest spot to the center that still keeps the new zone inside the old one
+            const centerPull = this.game.map.mapDef.gameMode.gas?.centerPull ?? 0;
+            if (centerPull > 0) {
+                const center = v2.create(this.game.map.width / 2, this.game.map.height / 2);
+                const toCenter = v2.sub(center, this.posOld);
+                const len = v2.length(toCenter);
+                const towardCenter = len > maxOffset
+                    ? v2.add(this.posOld, v2.mul(toCenter, maxOffset / len))
+                    : center;
+                this.posNew = v2.lerp(centerPull, this.posNew, towardCenter);
+            }
 
             const rad = this.radNew * 0.75; // ensure at least 75% of the safe zone will be inside map bounds
             this.posNew = math.v2Clamp(
@@ -317,8 +328,14 @@ export class Gas {
         this.game.updateData();
     }
 
-    private _getStageData() {
-        return GasStages[this.stage];
+    private _getStageData(): StageData | undefined {
+        const stage = GasStages[this.stage];
+        const cfg = this.game.map.mapDef.gameMode.gas;
+        // stage 2 is the 1st closure, stage 4 the 2nd, ... so later stages start at 2n + 1
+        if (!stage || !cfg?.slowMult || this.stage < 2 * (cfg.slowAfterClosures ?? 0) + 1) {
+            return stage;
+        }
+        return { ...stage, duration: stage.duration * cfg.slowMult };
     }
 
     isInGas(pos: Vec2) {
