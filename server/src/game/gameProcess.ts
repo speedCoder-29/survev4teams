@@ -127,6 +127,7 @@ class ServerGame extends Game {
             mapName: this.mapName,
             canJoin: this.canJoin,
             aliveCount: this.aliveCount,
+            humanCount: this.clientBarn.humanCount,
             startedTime: this.startedTime,
             stopped: this.stopped,
             timeRunning: this.timeRunning,

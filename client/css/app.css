@@ -665,6 +665,23 @@ a:active {
     background-color: transparent;
 }
 
+#players-online {
+    color: #ffffff;
+    display: none;
+    font-size: 14px;
+    margin-bottom: 8px;
+    text-align: center;
+}
+
+/* the small menu has no room for it, the region list shows the count there */
+@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx) {
+    #players-online {
+        visibility: hidden;
+        height: 0;
+        margin: 0;
+    }
+}
+
 .btns-double-row {
     display: flex;
 }

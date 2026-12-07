@@ -33,6 +33,11 @@ export class ClientBarn {
         this.game = game;
     }
 
+    /** Connected people, including spectators; bots are not counted */
+    get humanCount(): number {
+        return this.clients.filter((c) => !(c.socket instanceof NoOpSocket) && !c.socket.closed()).length;
+    }
+
     update(dt: number) {
         for (let i = 0; i < this.clients.length; i++) {
             this.clients[i].update(dt);

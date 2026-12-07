@@ -169,6 +169,10 @@ export class Application {
             this.localization.populateLanguageSelect();
             this.startPingTest();
             this.siteInfo.load();
+            // keep the player count fresh while someone is looking at the menu
+            setInterval(() => {
+                if (this.active && !document.hidden) this.siteInfo.refreshPops();
+            }, 30000);
             this.localization.localizeIndex();
             this.account.init();
 
