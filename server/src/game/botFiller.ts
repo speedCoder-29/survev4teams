@@ -1,6 +1,5 @@
 import { balancedBotLevel, OfflineBotManager } from "../../../client/src/offline/offlineBots.ts";
 import type { Game } from "./game.ts";
-import { NoOpSocket } from "./socket.ts";
 
 /**
  * Fills a multiplayer lobby with bots (for maps with `gameMode.botFill`).
@@ -49,10 +48,7 @@ export class BotFiller {
 
         this.bots?.update(dt);
 
-        const humanConnected = game.clientBarn.clients.some(
-            (c) => !(c.socket instanceof NoOpSocket) && !c.socket.closed(),
-        );
-        this.noHumansFor = humanConnected ? 0 : this.noHumansFor + dt;
+        this.noHumansFor = game.clientBarn.humanCount > 0 ? 0 : this.noHumansFor + dt;
         if (this.noHumansFor > 30 && !game.over) {
             game.logger.info("No players left, only bots: ending the game");
             game.over = true;

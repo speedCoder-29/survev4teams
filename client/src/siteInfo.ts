@@ -65,6 +65,38 @@ export class SiteInfo {
         });
     }
 
+    /** Fetches the player counts again, without touching the rest of the page */
+    refreshPops() {
+        if (!this.loaded || Object.keys(GAME_REGIONS).length === 0) return;
+        const siteInfoUrl = api.resolveUrl(`/api/site_info?language=${this.localization.getLocale()}`);
+        fetch(siteInfoUrl).then(res => res.json()).then((data: SiteInfoRes) => {
+            this.info.pops = data.pops;
+            this.updatePops();
+        }).catch(() => {
+            // an old count is worse than none
+            $("#players-online").hide();
+        });
+    }
+
+    private updatePops() {
+        const pops = this.info.pops;
+        if (!pops) return;
+
+        const regions = Object.keys(pops);
+        let total = 0;
+        for (let i = 0; i < regions.length; i++) {
+            const region = regions[i];
+            const data = pops[region];
+            total += data.playerCount;
+            const sel = $("#server-opts").children(`option[value="${region}"]`);
+            const players = this.localization.translate("index-players");
+            sel.text(`${sel.data("label")} [${data.playerCount} ${players}]`);
+        }
+
+        $("#players-online-count").text(total);
+        $("#players-online").toggle(regions.length > 0);
+    }
+
     getGameModeStyles() {
         const availableModes = [];
         const modes = this.info.modes || [];
@@ -123,19 +155,7 @@ export class SiteInfo {
             const supportsTeam = this.info.modes.some((s) => s.enabled && s.teamMode > 1);
             $("#btn-join-team, #btn-create-team").toggle(supportsTeam);
 
-            // Region pops
-            const pops = this.info.pops;
-            if (pops) {
-                const regions = Object.keys(pops);
-
-                for (let i = 0; i < regions.length; i++) {
-                    const region = regions[i];
-                    const data = pops[region];
-                    const sel = $("#server-opts").children(`option[value="${region}"]`);
-                    const players = this.localization.translate("index-players");
-                    sel.text(`${sel.data("label")} [${data.playerCount} ${players}]`);
-                }
-            }
+            this.updatePops();
             let hasTwitchStreamers = false;
             const featuredStreamersElem = $("#featured-streamers");
             const streamerList = $(".streamer-list");
