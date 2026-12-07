@@ -75,6 +75,8 @@ self.onmessage = (e: MessageEvent<OfflineToWorker>) => {
                 }ms`,
             );
             botCount = msg.botCount;
+            // offline matches add their own bots; the multiplayer lobby filler stays off
+            game.botFiller = undefined;
             bots = new OfflineBotManager(game, msg.botLevel);
 
             game.joinTokens.set(msg.joinToken, {

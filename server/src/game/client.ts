@@ -17,7 +17,7 @@ import type { Game, JoinTokenData, SpectateTokenData } from "./game.ts";
 import type { GameObject } from "./objects/gameObject.ts";
 import type { MapIndicator } from "./objects/mapIndicator.ts";
 import type { Player } from "./objects/player.ts";
-import type { ClientSocket } from "./socket.ts";
+import { type ClientSocket, NoOpSocket } from "./socket.ts";
 
 export class ClientBarn {
     clients: Client[] = [];
@@ -52,7 +52,8 @@ export class ClientBarn {
     }
 
     addClientWithPlayer(socket: ClientSocket<Client>, joinData: JoinTokenData, joinMsg: net.JoinMsg) {
-        if (Config.rateLimitsEnabled) {
+        // bots made by the server itself (NoOpSocket) all share one empty address, so skip them
+        if (Config.rateLimitsEnabled && !(socket instanceof NoOpSocket)) {
             const count = this.clients.filter(
                 (c) => {
                     return c.ip === socket.ip()

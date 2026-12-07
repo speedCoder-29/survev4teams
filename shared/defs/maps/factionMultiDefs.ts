@@ -99,6 +99,11 @@ const mapDef: PartialMapDef = {
         factionMode: true,
         multiFactionMode: true,
         factions: 4,
+        botFill: {
+            delay: 30,
+            level: "balanced",
+            fillTo: 100,
+        },
         gas: {
             centerPull: 0.8,
             slowAfterClosures: 2,

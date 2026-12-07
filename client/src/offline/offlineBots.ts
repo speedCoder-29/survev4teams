@@ -6273,6 +6273,25 @@ class OfflineBot {
     }
 }
 
+/**
+ * A "balanced" spread of bot levels: level 5 is the most common and each step away from it is 40%
+ * less likely (about 27% level 5, 16% each 4 and 6, 10% each 3 and 7, 6% each 2 and 8, 3.5% each
+ * 1 and 9, 2% level 10).
+ */
+const BALANCED_LEVEL_WEIGHTS = Array.from(
+    { length: 10 },
+    (_, i) => ({ level: i + 1, weight: 0.6 ** Math.abs(i + 1 - 5) }),
+);
+export function balancedBotLevel(): number {
+    const total = BALANCED_LEVEL_WEIGHTS.reduce((sum, w) => sum + w.weight, 0);
+    let roll = Math.random() * total;
+    for (const w of BALANCED_LEVEL_WEIGHTS) {
+        roll -= w.weight;
+        if (roll <= 0) return w.level;
+    }
+    return 5;
+}
+
 export class OfflineBotManager {
     bots: OfflineBot[] = [];
     claims: LootClaims;
@@ -6288,18 +6307,19 @@ export class OfflineBotManager {
         this.comms = shareWith?.comms ?? new SquadComms(game);
     }
 
-    addBots(count: number) {
+    /** `levelFor` picks each bot's level; without it every bot gets this manager's level. */
+    addBots(count: number, levelFor?: () => number) {
         const names = [...BOT_NAMES];
         util.shuffleArray(names);
         for (let i = 0; i < count; i++) {
             if (!this.game.canJoin) break;
             const base = names[i % names.length];
             const name = i < names.length ? base : `${base}${Math.floor(i / names.length) + 1}`;
-            this.addBot(Math.random() < 0.0002 ? RARE_BOT_NAME : name);
+            this.addBot(Math.random() < 0.0002 ? RARE_BOT_NAME : name, levelFor?.() ?? this.level);
         }
     }
 
-    addBot(name: string) {
+    addBot(name: string, level = this.level) {
         const joinMsg = new net.JoinMsg();
         joinMsg.protocol = GameConfig.protocolVersion;
         joinMsg.name = name;
@@ -6330,7 +6350,7 @@ export class OfflineBotManager {
         };
 
         this.bots.push(
-            new OfflineBot(client.player, this.level, this.claims, this.comms),
+            new OfflineBot(client.player, level, this.claims, this.comms),
         );
     }
 

@@ -5,6 +5,7 @@ import { math } from "../../../shared/utils/math.ts";
 import { Config } from "../config.ts";
 import { ServerLogger } from "../utils/logger.ts";
 import { type FindGamePrivateBody, type ServerGameConfig } from "../utils/types.ts";
+import { BotFiller } from "./botFiller.ts";
 import { ClientBarn } from "./client.ts";
 import { GameModeManager } from "./gameModeManager.ts";
 import { Grid } from "./grid.ts";
@@ -107,6 +108,9 @@ export class Game {
 
     logger: ServerLogger;
 
+    /** Tops up the lobby with bots on maps that ask for it (see gameModes' botFill). */
+    botFiller?: BotFiller;
+
     // for debug
     preventStart = false;
     debugSpeedMulti = 1;
@@ -138,6 +142,8 @@ export class Game {
         this.airdropBarn = new AirdropBarn(this);
         this.explosionBarn = new ExplosionBarn(this);
         this.planeBarn = new PlaneBarn(this);
+        const botFill = this.map.mapDef.gameMode.botFill;
+        if (botFill) this.botFiller = new BotFiller(this, botFill.delay, botFill.level, botFill.fillTo);
         this.mapIndicatorBarn = new MapIndicatorBarn();
 
         this.gas = new Gas(this);
@@ -184,6 +190,8 @@ export class Game {
                 return;
             }
         }
+
+        if (this.botFiller?.update(dt)) return;
 
         if (!this.started && !this.preventStart) {
             this.started = this.modeManager.isGameStarted();

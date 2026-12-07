@@ -155,6 +155,14 @@ export interface MapDef {
         perkModeRoles?: string[];
         turkeyMode?: boolean;
         spookyKillSounds?: boolean;
+        // multiplayer only: once players stop joining for `delay` seconds, fill the lobby with bots up
+        // to `fillTo` players (default: maxPlayers). `level` is 1-10 for every bot, or "balanced" for
+        // a spread centred on level 5. The offline mode turns it off and adds its own bots
+        botFill?: {
+            delay: number;
+            level: number | "balanced";
+            fillTo?: number;
+        };
         // per-mode gas tweaks; modes without this use the default gas exactly
         gas?: {
             centerPull?: number; // 0..1, how far each new safe zone is pulled toward the map center
