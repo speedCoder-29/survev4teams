@@ -29,6 +29,7 @@ import * as net from "../../../../shared/net/net.ts";
 import { ObjectType } from "../../../../shared/net/objectSerializeFns.ts";
 import { type Circle, coldet } from "../../../../shared/utils/coldet.ts";
 import { collider } from "../../../../shared/utils/collider.ts";
+import { customizableItems } from "../../../../shared/utils/loadout.ts";
 import { math } from "../../../../shared/utils/math.ts";
 import { assert, util } from "../../../../shared/utils/util.ts";
 import { v2, type Vec2 } from "../../../../shared/utils/v2.ts";
@@ -4293,12 +4294,12 @@ export class Player extends BaseGameObject {
     }
 
     setLoadout(loadout: net.JoinMsg["loadout"], useDefaultUnlocks?: boolean) {
-        const defaltUnlocks = UnlockDefs.unlock_default.unlocks;
+        const defaltUnlocks = new Set([...UnlockDefs.unlock_default.unlocks, ...customizableItems()]);
         /**
          * Checks if an item is present in the player's loadout
          */
         const isItemInLoadout = (item: string, category: string) => {
-            if (useDefaultUnlocks && !defaltUnlocks.includes(item)) return false;
+            if (useDefaultUnlocks && !defaltUnlocks.has(item)) return false;
 
             const def = GameObjectDefs.typeToDefSafe(item);
             if (!def || def.type !== category) return false;

@@ -5,11 +5,36 @@ import type { EmoteDef } from "../defs/gameObjects/emoteDefs.ts";
 import type { HealEffectDef } from "../defs/gameObjects/healEffectDefs.ts";
 import type { MeleeDef } from "../defs/gameObjects/meleeDefs.ts";
 import type { OutfitDef } from "../defs/gameObjects/outfitDefs.ts";
+import { PassDefs } from "../defs/gameObjects/passDefs.ts";
 import { UnlockDefs } from "../defs/gameObjects/unlockDefs.ts";
 import { GameObjectDefs } from "../defs/register.ts";
 import { GameConfig } from "../gameConfig.ts";
 import type { loadoutSchema } from "../types/api.ts";
 import { deepEqual } from "./deepEqual.js";
+
+const CUSTOMIZABLE_TYPES = new Set(["outfit", "melee", "emote", "heal_effect", "boost_effect", "crosshair"]);
+let customizable: Set<string> | undefined;
+
+/**
+ * Every cosmetic a player may put in their loadout: anything with a rarity, plus every unlock and
+ * pass reward. Everyone has all of these (no account or unlocking needed). Role-only gear (leader
+ * outfits, role melees) and plain loot melees have no rarity and stay out.
+ */
+export function customizableItems(): Set<string> {
+    if (customizable) return customizable;
+    const fromUnlocks = new Set([
+        ...Object.values(UnlockDefs).flatMap((u) => u.unlocks),
+        ...Object.values(PassDefs).flatMap((p) => p.items.map((i) => i.item)),
+    ]);
+    customizable = new Set(
+        GameObjectDefs.getAllTypes().filter((type) => {
+            const def = GameObjectDefs.typeToDefSafe(type) as { type: string; rarity?: number } | undefined;
+            if (!def || !CUSTOMIZABLE_TYPES.has(def.type)) return false;
+            return def.rarity !== undefined || fromUnlocks.has(type);
+        }),
+    );
+    return customizable;
+}
 
 export type Item = {
     type: string;
@@ -89,6 +114,7 @@ export const loadout = {
         const unlockedItems = new Set([
             ...(userItems?.map((item) => item.type) || []),
             ...UnlockDefs.unlock_default.unlocks,
+            ...customizableItems(),
         ]);
         const checkTypeExists = (type: string) => {
             if (type && unlockedItems.has(type)) {
@@ -135,6 +161,17 @@ export const loadout = {
         }
         for (let i = 0; i < heroItems.length; i++) {
             items.push(heroItems[i]);
+        }
+        // everything else is open to everyone too
+        const have = new Set(items.map((x) => x.type));
+        for (const type of customizableItems()) {
+            if (have.has(type)) continue;
+            items.push({
+                type,
+                source: "unlock_default",
+                timeAcquired: 0,
+                status: loadout.ItemStatus.Ackd,
+            });
         }
         return items;
     },

@@ -19,6 +19,7 @@ import type { GunDef } from "../../../shared/defs/gameObjects/gunDefs.ts";
 import type { MeleeDef } from "../../../shared/defs/gameObjects/meleeDefs.ts";
 import { MeleeDefs } from "../../../shared/defs/gameObjects/meleeDefs.ts";
 import { OutfitDefs } from "../../../shared/defs/gameObjects/outfitDefs.ts";
+import { PassDefs } from "../../../shared/defs/gameObjects/passDefs.ts";
 import { UnlockDefs } from "../../../shared/defs/gameObjects/unlockDefs.ts";
 import type { ObstacleDef } from "../../../shared/defs/mapObjects/obstacles/obstacleDefs.ts";
 import { Puzzles } from "../../../shared/defs/puzzles.ts";
@@ -118,6 +119,13 @@ const BOT_NAMES = [
 const RARE_BOT_NAME = "poop";
 
 const outfits = Object.keys(OutfitDefs).filter((o) => UnlockDefs.unlock_default.unlocks.includes(o));
+/** Outfits unlocked through the pass: about half the bots wear one of these. */
+const passOutfits = [
+    ...new Set(
+        Object.values(PassDefs).flatMap((pass) => pass.items.map((i) => i.item).filter((item) => item in OutfitDefs)),
+    ),
+];
+const PASS_OUTFIT_CHANCE = 0.5;
 const melees = Object.keys(MeleeDefs).filter((m) => UnlockDefs.unlock_default.unlocks.includes(m));
 
 const { WeaponSlot, Input } = GameConfig;
@@ -6312,6 +6320,12 @@ export class OfflineBotManager {
             joinMsg,
         );
         if (!client?.player) return;
+
+        // the server only lets guests join in default outfits, so a pass skin goes on after joining
+        if (passOutfits.length && Math.random() < PASS_OUTFIT_CHANCE) {
+            client.player.setOutfit(util.randomItem(passOutfits));
+            client.player.loadout.outfit = client.player.outfit;
+        }
 
         // nobody is listening on the other end, so skip serializing network updates for bots
         client.sendMsgs = () => {
