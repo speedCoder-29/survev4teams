@@ -129,6 +129,9 @@ const defaultConfig = {
     botCount: 0,
     botLevel: 5,
 
+    /** stronger Lone Survivr perks (for the bots too in offline matches) */
+    buffedLone: false,
+
     loadout: loadout.defaultLoadout(),
     perkModeRole: "",
 

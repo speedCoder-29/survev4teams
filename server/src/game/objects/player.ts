@@ -197,6 +197,7 @@ export class PlayerBarn {
             joinMsg.isMobile,
             joinData.quests,
         );
+        player.buffedLone = joinMsg.buffedLone;
 
         this.activatePlayer(player, group, team);
         player.setLoadout(
@@ -369,9 +370,9 @@ export class PlayerBarn {
 
                     if (!finalPlayers.length) continue;
 
-                    // big faction teams get two of every role, except for the commander
+                    // once any faction team is big enough, every team gets two of every role, except for the commander
                     // counts everyone who joined the team, so early deaths don't take the second one away
-                    const teamSize = finalPlayers[0].team?.players.length ?? 0;
+                    const teamSize = Math.max(0, ...this.teams.map((team) => team.players.length));
                     const count = this.game.map.factionMode
                             && scheduledRole.role !== "leader"
                             && teamSize >= GameConfig.player.doubleRolesTeamSize
@@ -379,9 +380,13 @@ export class PlayerBarn {
                         : 1;
 
                     const candidates = [...finalPlayers];
-                    for (let j = 0; j < count && candidates.length; j++) {
-                        const randomPlayer = util.randomItem(candidates);
-                        util.removeFrom(candidates, randomPlayer);
+                    // possibly AFK players only get a role if there aren't enough active ones
+                    const backups = promotablePlayers.filter((player) => !finalPlayers.includes(player));
+                    for (let j = 0; j < count; j++) {
+                        const pool = candidates.length ? candidates : backups;
+                        if (!pool.length) break;
+                        const randomPlayer = util.randomItem(pool);
+                        util.removeFrom(pool, randomPlayer);
                         randomPlayer.promoteToRole(scheduledRole.role);
                     }
                 }
@@ -957,18 +962,20 @@ export class Player extends BaseGameObject {
                 newPerks.add(newPerk);
             }
         } else if (roleDef.perks) {
-            // client can only show 4 perks in the UI
-            // if this role has 4 or more perks, drop all our droppable perks
-            if (roleDef.perks.length >= 4) {
-                for (const perk of this.perks) {
-                    if (perk.droppable) {
-                        this.dropLoot(perk.type);
-                        this.removePerk(perk.type);
-                    }
-                }
+            const rolePerks = (this.buffedLone && roleDef.buffedPerks) || roleDef.perks;
+            // the client can only show so many perks in the UI
+            // drop the droppable ones that won't fit next to the role's (the old role's perks go away below)
+            const kept = this.perks.filter((perk) => !perk.isFromRole);
+            let excess = kept.length + rolePerks.length - GameConfig.player.maxPerks;
+            for (const perk of kept) {
+                if (excess <= 0) break;
+                if (!perk.droppable) continue;
+                this.dropLoot(perk.type);
+                this.removePerk(perk.type);
+                excess--;
             }
-            for (let i = 0; i < roleDef.perks.length; i++) {
-                const perkOrPerkFunc = roleDef.perks[i];
+            for (let i = 0; i < rolePerks.length; i++) {
+                const perkOrPerkFunc = rolePerks[i];
                 const perkType = typeof perkOrPerkFunc === "string"
                     ? perkOrPerkFunc
                     : perkOrPerkFunc();
@@ -1313,6 +1320,8 @@ export class Player extends BaseGameObject {
 
     name: string;
     isMobile: boolean;
+    /** picked the stronger Lone Survivr on the home page */
+    buffedLone = false;
 
     bot: boolean;
 
@@ -3962,16 +3971,17 @@ export class Player extends BaseGameObject {
                 );
                 const perkSlotType = perkSlots[0]?.type;
 
-                // The client can only show 4 perks in the UI.
-                // If the player already has 4 or more perks, they cannot pick up a new one.
-                if (!perkSlotType && this.perks.length >= 4) {
+                // The client can only show so many perks in the UI.
+                // If the player is already at the limit, they cannot pick up a new one.
+                if (!perkSlotType && this.perks.length >= GameConfig.player.maxPerks) {
                     amountLeft = 1;
                     pickupMsg.type = net.PickupMsgType.MaxPerks;
                     break;
                 }
                 if (
                     perkSlotType
-                    && perkSlots.length >= (GameObjectDefs.typeToDef(this.backpack, "backpack").maxPerks ?? 1)
+                    && (perkSlots.length >= (GameObjectDefs.typeToDef(this.backpack, "backpack").maxPerks ?? 1)
+                        || this.perks.length >= GameConfig.player.maxPerks)
                 ) {
                     amountLeft = 1;
                     lootToAdd = isMistery ? "" : perkSlotType;

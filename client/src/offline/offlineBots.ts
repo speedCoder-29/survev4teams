@@ -2834,7 +2834,7 @@ class OfflineBot {
             }
             case "perk": {
                 if (!this.skill.smartLoot) return 12;
-                if (p.hasPerk(loot.type) || p.perks.length >= 4) return 0;
+                if (p.hasPerk(loot.type) || p.perks.length >= GameConfig.player.maxPerks) return 0;
                 // loot perks share one slot: only worth it if better than the one we'd drop
                 const held = p.perks.find((x) => x.droppable);
                 const gain = this.perkValue(loot.type) - (held ? this.perkValue(held.type) : 0);
@@ -6415,6 +6415,9 @@ export class OfflineBotManager {
         this.comms = shareWith?.comms ?? new SquadComms(game);
     }
 
+    /** Bots get the stronger Lone Survivr perks. */
+    buffedLone = false;
+
     /** `levelFor` picks each bot's level; without it every bot gets this manager's level. */
     addBots(count: number, levelFor?: () => number) {
         const names = [...BOT_NAMES];
@@ -6432,6 +6435,7 @@ export class OfflineBotManager {
         joinMsg.protocol = GameConfig.protocolVersion;
         joinMsg.name = name;
         joinMsg.bot = true;
+        joinMsg.buffedLone = this.buffedLone;
         joinMsg.isMobile = false;
         joinMsg.loadout = {
             outfit: util.randomItem(LOADOUT_POOL.outfit),

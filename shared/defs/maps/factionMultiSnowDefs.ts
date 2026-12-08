@@ -11,7 +11,7 @@ const mapDef: PartialMapDef = {
         icon: "img/gui/star.svg",
         buttonCss: "btn-mode-faction-multi",
         buttonText: "multi",
-        backgroundImg: "img/main_splash_0_7_0.png",
+        backgroundImg: "img/splashes/faction.webp",
     },
     assets: {
         audio: [
@@ -78,6 +78,12 @@ const mapDef: PartialMapDef = {
             { name: "log_05", channel: "sfx" },
             { name: "vault_change_03", channel: "sfx" },
             { name: "watering_01", channel: "sfx" },
+            { name: "club_music_01", channel: "ambient" },
+            { name: "club_music_02", channel: "ambient" },
+            { name: "ambient_steam_01", channel: "ambient" },
+            { name: "snowball_01", channel: "sfx" },
+            { name: "snowball_02", channel: "sfx" },
+            { name: "snowball_pickup_01", channel: "ui" },
         ],
         atlases: ["loadout", "shared", "multifaction", "snow"],
     },
@@ -101,6 +107,7 @@ const mapDef: PartialMapDef = {
     },
     gameMode: {
         maxPlayers: 100,
+        botFill: { fillTo: 100 },
         factionMode: true,
         multiFactionMode: true,
         factions: 4,

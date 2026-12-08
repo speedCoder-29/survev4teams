@@ -96,6 +96,7 @@ const mapDef: PartialMapDef = {
     },
     gameMode: {
         maxPlayers: 100,
+        botFill: { fillTo: 100 },
         factionMode: true,
         multiFactionMode: false,
         factions: 2,

@@ -194,6 +194,11 @@ export class Application {
                 });
             });
             this.initBotMatchMenu();
+            const buffedLone = $<HTMLInputElement>("#buffed-lone-checkbox");
+            buffedLone.prop("checked", !!this.config.get("buffedLone"));
+            buffedLone.on("change", () => {
+                this.config.set("buffedLone", buffedLone.prop("checked"));
+            });
             this.playOfflineBtn.on("click", () => {
                 if (this.quickPlayPendingModeIdx !== -1) return;
                 this.errorMessage = "";

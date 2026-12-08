@@ -62,6 +62,12 @@ export const Main: MapDef = {
     gameMode: {
         maxPlayers: 80,
         killLeaderEnabled: true,
+        // every map inherits this, so nobody waits alone for an online match to start
+        botFill: {
+            delay: 30,
+            level: "balanced",
+            fillTo: 30,
+        },
     },
     /* STRIP_FROM_PROD_CLIENT:START */
     gameConfig: {

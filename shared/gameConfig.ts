@@ -160,7 +160,7 @@ export const GameConfig = {
     // the protocol we originated from was 78
     // remember to bump this every time a serialization function is changed
     // or a definition item added, removed or moved
-    protocolVersion: 1031,
+    protocolVersion: 1032,
     Action,
     Anim,
     DamageType,
@@ -231,7 +231,8 @@ export const GameConfig = {
         killLeaderMinKills: 3,
         minSpawnRad: 25,
         perkModeRoleSelectDuration: 20,
-        doubleRolesTeamSize: 50, // faction teams this big get 2 of every role besides the leader
+        maxPerks: 8, // index.html needs a ui-perk box for each, and net.ts can send 15 at most
+        doubleRolesTeamSize: 50, // once a faction team is this big, all teams get 2 of every role besides the leader
 
         /* STRIP_FROM_PROD_CLIENT:START */
         defaultItems: {

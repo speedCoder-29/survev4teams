@@ -21,6 +21,22 @@ export const BOT_MATCH_MODES: BotMatchMode[] = [
     { label: "Savannah (Solo)", mapName: "savannah", teamMode: TeamMode.Solo },
     { label: "Snow (Solo)", mapName: "snow", teamMode: TeamMode.Solo },
     { label: "Potato (Solo)", mapName: "potato", teamMode: TeamMode.Solo },
+    // new modes go at the end: the menu remembers the picked mode by its position
+    { label: "50v50 Potato", mapName: "faction_potato", teamMode: TeamMode.Squad },
+    { label: "Spring 25v25v25v25", mapName: "faction_multi_spring", teamMode: TeamMode.Squad },
+    { label: "Potato 25v25v25v25", mapName: "faction_multi_potato", teamMode: TeamMode.Squad },
+    { label: "Spring (Solo)", mapName: "main_spring", teamMode: TeamMode.Solo },
+    { label: "Summer (Solo)", mapName: "main_summer", teamMode: TeamMode.Solo },
+    { label: "Remnant (Solo)", mapName: "remnant", teamMode: TeamMode.Solo },
+    { label: "Halloween (Solo)", mapName: "halloween", teamMode: TeamMode.Solo },
+    { label: "Cobalt (Solo)", mapName: "cobalt", teamMode: TeamMode.Solo },
+    { label: "Turkey (Solo)", mapName: "turkey", teamMode: TeamMode.Solo },
+    { label: "Birthday (Solo)", mapName: "birthday", teamMode: TeamMode.Solo },
+    { label: "Beach (Solo)", mapName: "beach", teamMode: TeamMode.Solo },
+    { label: "Potato Spring (Solo)", mapName: "potato_spring", teamMode: TeamMode.Solo },
+    { label: "Woods Snow (Solo)", mapName: "woods_snow", teamMode: TeamMode.Solo },
+    { label: "Woods Spring (Solo)", mapName: "woods_spring", teamMode: TeamMode.Solo },
+    { label: "Woods Summer (Solo)", mapName: "woods_summer", teamMode: TeamMode.Solo },
 ];
 
 /**

@@ -171,6 +171,7 @@ export class Game {
                 joinMessage.useTouch = device.touch;
                 joinMessage.isMobile = device.mobile || window.mobile!;
                 joinMessage.bot = false;
+                joinMessage.buffedLone = !!this.m_config.get("buffedLone");
                 joinMessage.loadout = this.m_config.get("loadout")!;
                 this.m_sendMessage(net.MsgType.Join, joinMessage, 8192);
             };

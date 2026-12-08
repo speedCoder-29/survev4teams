@@ -57,6 +57,8 @@ export interface RoleDef {
     };
     defaultItems?: DefaultItems;
     perks?: (string | (() => string))[];
+    /** given instead of `perks` to players who turned on "Buffed Lone Survivr" on the home page */
+    buffedPerks?: string[];
     mapIndicator?: MapIndicatorDef;
     visorImg?: {
         baseSprite: string;
@@ -399,6 +401,7 @@ export const RoleDefs: Record<string, RoleDef> = {
                     { type: "field_medic", weight: 1 },
                 ]).type,
         ],
+        buffedPerks: ["steelskin", "ap_rounds", "splinter", "takedown", "windwalk", "field_medic", "lifeline"],
         defaultItems: createDefaultItems({
             weapons: [
                 { type: "", ammo: 0 },
@@ -427,7 +430,7 @@ export const RoleDefs: Record<string, RoleDef> = {
                 { type: "", ammo: 0 },
                 { type: "mirv", ammo: 8 },
             ],
-            backpack: "backpack03",
+            backpack: "backpack04",
             helmet: (teamcolor: FactionTeam) =>
                 getTeamHelmet(
                     {

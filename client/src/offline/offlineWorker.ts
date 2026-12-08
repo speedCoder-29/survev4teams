@@ -122,6 +122,8 @@ self.onmessage = (e: MessageEvent<OfflineToWorker>) => {
             if (!playerJoined && socket.getUserData()) {
                 playerJoined = true;
                 const botsStart = performance.now();
+                // the home page setting counts for the whole match, not just the human
+                if (bots) bots.buffedLone = !!socket.getUserData()?.player?.buffedLone;
                 bots?.addBots(botCount, balanced ? balancedBotLevel : undefined);
                 console.log(
                     `[offline] added ${bots?.bots.length} bots in ${Math.round(performance.now() - botsStart)}ms`,
