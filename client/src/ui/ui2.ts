@@ -30,7 +30,8 @@ import type { Obstacle } from "../objects/obstacle.ts";
 import type { Player, PlayerBarn } from "../objects/player.ts";
 import type { Localization } from "./localization.ts";
 
-const maxKillFeedLines = 6;
+// phones keep fewer lines so the feed stays clear of the touch controls
+const maxKillFeedLines = device.mobile ? 6 : 10;
 const touchHoldDuration = 0.75 * 1000;
 const perkUiCount = GameConfig.player.maxPerks;
 

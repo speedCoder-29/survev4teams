@@ -321,6 +321,58 @@ function gunDef(type: string): GunDef | undefined {
     return def?.type === "gun" ? (def as GunDef) : undefined;
 }
 
+/** Guns that don't hurt anyone (the bugle, flare guns): never something to fight with. */
+function isUtilityGun(type: string): boolean {
+    return type === "bugle" || type.startsWith("flare_gun");
+}
+
+/** The player whose pings the whole team follows in faction modes. */
+function isCommander(pl: Player): boolean {
+    return pl.role === "leader" || pl.role === "captain";
+}
+
+/** Carries something a medic's healing aura can share. */
+function hasMedicine(pl: Player): boolean {
+    return (["healthkit", "bandage", "painkiller", "soda"] as const).some((i) => pl.invManager.has(i));
+}
+
+/** How a promoted bot plays its part of a squad plan, whatever guns it carries. */
+const PROMOTED_SQUAD_ROLE: Record<string, SquadRole> = {
+    leader: "support",
+    captain: "support",
+    medic: "support",
+    bugler: "support",
+    lieutenant: "overwatch",
+    marksman: "overwatch",
+    recon: "flank",
+};
+
+/** Roles marksmen go for first. */
+const HIGH_VALUE_ROLES = new Set(["leader", "captain", "medic", "last_man"]);
+
+/** An order from the commander to everyone on the team close enough to carry it out. */
+interface TeamOrder {
+    type: "attack" | "move" | "defend";
+    pos: Vec2;
+    from: Player;
+    time: number;
+    /** who's carrying it out (limited, so the whole team doesn't pile onto one spot) */
+    takers: Set<Player>;
+}
+
+/** Somewhere a bot's role (or an order, or needing a medic) wants it to be. */
+interface Duty {
+    kind: "order" | "patient" | "medic" | "position";
+    pos: Vec2;
+    /** keeps heading for this player as they move */
+    follow?: Player;
+    /** close enough */
+    near: number;
+    /** once there, wait around instead of wandering off */
+    stay: boolean;
+    score: number;
+}
+
 function bulletDef(gun: GunDef): BulletDef | undefined {
     return GameObjectDefs.typeToDefSafe(gun.bulletType) as BulletDef | undefined;
 }
@@ -1065,6 +1117,25 @@ export class SquadComms {
     plans = new Map<number, SquadPlan>();
     /** loot containers bots are heading over to explore, so they spread out instead of converging */
     exploring = new Map<number, Player>();
+    /** The building closest to `pos` that can be walked into, within `range`. */
+    buildingNear(game: Game, pos: Vec2, range: number): Vec2 | undefined {
+        this.buildingAt(game, pos); // (fills the list)
+        let best: Vec2 | undefined;
+        let bestDist = range;
+        for (const b of this._surfaceBlds ?? []) {
+            for (const z of b.zoomRegions) {
+                if (!z.zoomIn || b.ceilingDead) continue;
+                const c = v2.mul(v2.add(z.zoomIn.min, z.zoomIn.max), 0.5);
+                const d = v2.distance(c, pos);
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = c;
+                }
+            }
+        }
+        return best;
+    }
+
     /** building -> the bot sweeping it (looting it out room by room), so bots spread over more buildings */
     sweeps = new Map<Building, Player>();
     private _stairs?: Stairway[];
@@ -1431,6 +1502,53 @@ export class SquadComms {
     peakPlayers = 0;
     /** downed teammate -> the bot that's on its way to pick them up, so only one goes */
     revivers = new Map<Player, Player>();
+    /** the commander's latest order, by team */
+    orders = new Map<number, TeamOrder>();
+    /** players who asked their team for healing, and until when a medic should look for them */
+    wantsMedic = new Map<Player, number>();
+    private teams = new Map<number, { mates: Player[]; time: number }>();
+    private crowds = new Map<number, { list: Array<{ mate: Player; size: number }>; time: number }>();
+
+    /** Everyone alive on a team. */
+    teamOf(teamId: number): Player[] {
+        let t = this.teams.get(teamId);
+        if (!t || this.time - t.time > 0.5) {
+            t = { mates: this.game.playerBarn.livingPlayers.filter((o) => o.teamId === teamId), time: this.time };
+            this.teams.set(teamId, t);
+        }
+        return t.mates;
+    }
+
+    /** The teammate in the middle of the biggest crowd that isn't too far from `me`. */
+    crowdNear(me: Player, range: number): { mate: Player; size: number } | undefined {
+        let c = this.crowds.get(me.teamId);
+        if (!c || this.time - c.time > 1) {
+            const up = this.teamOf(me.teamId).filter((o) => !o.dead && !o.downed);
+            const size = (a: Player) =>
+                up.filter((b) => b !== a && util.sameLayer(a.layer, b.layer) && v2.distance(a.pos, b.pos) < 14).length;
+            c = { list: up.map((mate) => ({ mate, size: size(mate) })), time: this.time };
+            this.crowds.set(me.teamId, c);
+        }
+        let best: { mate: Player; size: number } | undefined;
+        let bestScore = 0;
+        for (const e of c.list) {
+            if (e.mate === me || e.mate.dead || e.mate.downed) continue;
+            const d = v2.distance(e.mate.pos, me.pos);
+            // we don't count towards the crowd we're looking for
+            const size = e.size + (d < 14 ? 0 : 1);
+            const score = size + 1 - d * 0.08;
+            if (d < range && size > 0 && score > bestScore) {
+                bestScore = score;
+                best = { mate: e.mate, size };
+            }
+        }
+        return best;
+    }
+
+    giveOrder(from: Player, type: TeamOrder["type"], pos: Vec2) {
+        this.orders.set(from.teamId, { type, pos: v2.copy(pos), from, time: this.time, takers: new Set() });
+    }
+
     /** airdrops falling or on the ground (locked or opened), the best loot on the map */
     drops: Array<{ pos: Vec2; landed: boolean; since: number }> = [];
     private seenDrops = new WeakSet<object>();
@@ -1534,6 +1652,9 @@ export class SquadComms {
             for (const [p] of this.replies) {
                 if (p.dead) this.replies.delete(p);
             }
+            for (const [p, until] of this.wantsMedic) {
+                if (p.dead || until < this.time) this.wantsMedic.delete(p);
+            }
         }
     }
 
@@ -1548,6 +1669,11 @@ export class SquadComms {
             if (!type) {
                 if (!e.isPing) this.planReplies(from, e.type);
                 continue;
+            }
+            if (type === "medical") this.wantsMedic.set(from, this.time + 15);
+            // a real commander's pings are orders for the whole team (a bot commander gives its own, see command())
+            if (e.isPing && !from.bot && this.game.map.factionMode && isCommander(from)) {
+                this.giveOrder(from, type === "danger" ? "attack" : type === "help" ? "defend" : "move", e.pos);
             }
             const list = this.calls.get(from.groupId) ?? [];
             list.push({
@@ -1671,6 +1797,7 @@ type Intent =
     | "airdrop"
     | "plan"
     | "hunt"
+    | "duty"
     | "loot"
     | "crate"
     | "wander";
@@ -1702,7 +1829,7 @@ const FEELINGS = {
 type Feeling = keyof typeof FEELINGS;
 
 /** what we do up on the surface: from a cellar we head out the stairs first */
-const SURFACE_INTENTS = new Set<Intent>(["zone", "gift", "support", "rally", "airdrop", "plan", "hunt"]);
+const SURFACE_INTENTS = new Set<Intent>(["zone", "gift", "support", "rally", "airdrop", "plan", "hunt", "duty"]);
 
 class OfflineBot {
     skill: BotSkill;
@@ -1880,6 +2007,23 @@ class OfflineBot {
     planGoal?: Vec2;
     nextPlanAt = 0;
 
+    // promoted roles (see pickDuty)
+    duty?: Duty;
+    /** the medic we'd go to when hurt */
+    medic?: Player;
+    /** how long we've been standing next to a medic who isn't treating us, and when to try one again */
+    medicWait = 0;
+    noMedicUntil = 0;
+    nextCommandAt = 0;
+    lastSeenAt = -Infinity;
+    /** Lone Survivr: where only one enemy at a time can see us (see pickLoneSpot) */
+    loneSpot?: Vec2;
+    loneSpotTimer = 0;
+    /** enemies on their feet in view and close enough to matter */
+    standing = 0;
+    /** fighting with the melee weapon on purpose, guns or not */
+    meleeMode = false;
+
     /** nearby obstacles that block movement, refreshed on think */
     nearObstacles: Obstacle[] = [];
 
@@ -2024,6 +2168,9 @@ class OfflineBot {
         }
         this.followPlan();
         this.pickAssist();
+        this.command();
+        this.pickDuty(dt);
+        this.pickLoneSpot(dt);
         this.pickRange();
         this.pickWeapon();
         this.pickHeal();
@@ -2183,8 +2330,20 @@ class OfflineBot {
         let bestScore = Infinity;
         let bestVisible = false;
         let visibleCount = 0;
+        let standing = 0;
         const seen = new Set<Player>();
         const sight = this.viewRange();
+        const lone = p.role === "last_man";
+        const marksman = p.hasPerk("targeting");
+        // lieutenants back up the whole team: how many teammates are on each enemy
+        const teamFocus = p.role === "lieutenant" || p.role === "captain" ? new Map<Player, number>() : undefined;
+        if (teamFocus) {
+            for (const [mate, t] of this.comms.targets) {
+                if (t && mate !== p && !mate.dead && mate.teamId === p.teamId && v2.distance(mate.pos, p.pos) < 45) {
+                    teamFocus.set(t, (teamFocus.get(t) ?? 0) + 1);
+                }
+            }
+        }
         for (const other of this.game.playerBarn.livingPlayers) {
             if (!this.isHostile(other)) continue;
             if (!util.sameLayer(other.layer, p.layer) && !(other.layer & 2) && !(p.layer & 2)) continue;
@@ -2196,6 +2355,7 @@ class OfflineBot {
                 // only enemies actually facing us count as a threat
                 const facing = v2.dot(other.dir, v2.normalizeSafe(v2.sub(p.pos, other.pos), other.dir)) > 0.7;
                 if (d < 30 && !other.downed && facing) visibleCount++;
+                if (d < 32 && !other.downed) standing++;
             }
             // ambushing: leave that squad to their fight unless they come right at us
             // (the squad's target only steers where we go; whoever is actually closest still gets shot first)
@@ -2215,10 +2375,30 @@ class OfflineBot {
                 100 - Math.min(effectiveHp(other), 200) / 2,
             );
             score -= sk.finisher * weakness;
-            if (other.downed) score += sk.downedPenalty;
+            // the Lone Survivr gets health, adrenaline and speed for every kill: knocked players are a free refill
+            // (with others still shooting at us, only the ones within a few steps)
+            if (other.downed) {
+                if (!lone) score += sk.downedPenalty;
+                else if (this.standing === 0) score -= 12;
+                else score += d < 5 ? 0 : sk.downedPenalty;
+            }
+            // marksmen do extra damage to anyone with a perk, so they pick out enemies with roles
+            if (marksman && !other.downed && other.perks.length) {
+                score -= HIGH_VALUE_ROLES.has(other.role) ? 24 : 16;
+            }
+            if (teamFocus) score -= 3 * Math.min(teamFocus.get(other) ?? 0, 3);
             // counterplay: the most dangerous enemy we can drop quickly goes first
             if (sk.counterplay > 0 && visible && !other.downed) score -= this.threatBonus(other, d, seen);
             if (other === this.target) score -= 5; // target stickiness
+            // one at a time: whoever is furthest from their friends, and see it through
+            if (lone && !other.downed) {
+                let friends = 0;
+                for (const s of this.comms.sightingsFor(p.teamId)) {
+                    const e = s.enemy;
+                    if (e !== other && !e.dead && !e.downed && v2.distance(s.pos, other.pos) < 10) friends++;
+                }
+                score += 2.5 * Math.min(friends, 3) - (other === this.target ? 4 : 0);
+            }
             if (score < bestScore) {
                 bestScore = score;
                 best = other;
@@ -2233,7 +2413,11 @@ class OfflineBot {
         }
         this.target = best;
         this.targetVisible = bestVisible;
-        if (best && bestVisible) this.lastSeenPos = v2.copy(best.pos);
+        this.standing = standing;
+        if (best && bestVisible) {
+            this.lastSeenPos = v2.copy(best.pos);
+            this.lastSeenAt = this.comms.time;
+        }
         // anything hostile around, or losing health (shot from somewhere we can't see)
         if (best || p.health < this.lastHealth - 0.5) this.lastThreatAt = this.comms.time;
         this.lastHealth = p.health;
@@ -2246,7 +2430,8 @@ class OfflineBot {
         this.pressure = visibleCount - allies;
         // adapts: losing its trades lately, it bails out sooner; winning them, it hangs in a bit longer
         const retreatAt = sk.retreatAt * (1 + sk.adapt * (this.form < 0 ? -0.5 * this.form : -0.2 * this.form));
-        const lowHp = p.health < retreatAt;
+        // recon is quick and hard to hit: it gets out early, heals and comes back
+        const lowHp = p.health < retreatAt + (p.role === "recon" ? 15 : 0);
         const canHeal = p.invManager.has("healthkit") || p.invManager.has("bandage");
         const outnumbered = (this.pressure >= 1 && p.health < sk.outnumberedAt)
             || (this.pressure >= 2 && p.health < sk.swarmedAt);
@@ -2259,6 +2444,8 @@ class OfflineBot {
         if (this.retreating && best && strength(best) < 25 && sk.finishesKills && this.pressure <= 0) {
             this.retreating = false; // go for the kill
         }
+        // finishing someone knocked right next to us heals more than hiding would
+        if (lone && best?.downed && bestVisible && standing === 0 && v2.distance(best.pos, p.pos) < 10) this.retreating = false;
     }
 
     /**
@@ -2384,6 +2571,8 @@ class OfflineBot {
         const cur = this.loadoutValue(mine);
         let best: { slot: number; gain: number } | undefined;
         for (let i = 0; i < GUN_SLOTS.length; i++) {
+            // can't be put down (the bugler's bugle)
+            if (mine[i]?.def.noDrop) continue;
             const next = [...mine];
             // a gun off the ground comes empty: count it as loaded if we carry its ammo
             next[i] = { def, ammo: 0 };
@@ -2397,7 +2586,7 @@ class OfflineBot {
         const p = this.player;
         const w = p.weapons[slot];
         const def = gunDef(w.type);
-        if (!def) return -Infinity;
+        if (!def || isUtilityGun(w.type)) return -Infinity;
         const reserve = p.invManager.isValid(def.ammo) ? p.invManager.get(def.ammo) : 0;
         if (w.ammo <= 0 && reserve <= 0) return -Infinity;
         if (this.skill.smartLoot) {
@@ -2488,9 +2677,12 @@ class OfflineBot {
         }
 
         const curWeap = p.weapons[cur];
-        const curGun = gunDef(curWeap.type);
+        // (a bugle or flare gun in hand is no use in a fight: put it away like we'd draw a gun from melee)
+        const noFighting = curWeap.type === "bugle" || (!!this.target && isUtilityGun(curWeap.type));
+        const curGun = noFighting ? undefined : gunDef(curWeap.type);
 
-        if (bestSlot === undefined) {
+        this.meleeMode = this.wantsMelee();
+        if (bestSlot === undefined || this.meleeMode) {
             if (cur !== WeaponSlot.Melee) this.inputs.push(Input.EquipMelee);
             return;
         }
@@ -2502,7 +2694,9 @@ class OfflineBot {
             }
             // mid fight: if the current gun is empty, either swap to a loaded one or reload
             if (curGun && curWeap.ammo <= 0) {
-                const other = GUN_SLOTS.find((s) => s !== cur && p.weapons[s].ammo > 0 && gunDef(p.weapons[s].type));
+                const other = GUN_SLOTS.find((s) =>
+                    s !== cur && p.weapons[s].ammo > 0 && gunDef(p.weapons[s].type) && !isUtilityGun(p.weapons[s].type)
+                );
                 if (sk.quickSwap && other !== undefined) {
                     this.inputs.push(other === WeaponSlot.Primary ? Input.EquipPrimary : Input.EquipSecondary);
                 } else if (!p.isReloading()) {
@@ -2526,7 +2720,8 @@ class OfflineBot {
             const wantsReload = !!curGun && reserve > 0
                 && curWeap.ammo < curGun.maxClip * (sk.topOffReload ? 0.9 : 0.01);
             // nobody around and on the move: melee out is faster (guns weigh you down)
-            const travelling = sk.holsters && this.comms.time - this.lastThreatAt > 4 && v2.length(this.moveDir) > 0.1;
+            // (not with Small Arms: a gun in hand is just as fast)
+            const travelling = sk.holsters && !p.hasPerk("small_arms") && this.comms.time - this.lastThreatAt > 4 && v2.length(this.moveDir) > 0.1;
             if (wantsReload) {
                 // top off magazines when nothing is happening (before holstering)
                 if (!p.isReloading()) this.inputs.push(Input.Reload);
@@ -2536,6 +2731,41 @@ class OfflineBot {
                 this.inputs.push(bestSlot === WeaponSlot.Primary ? Input.EquipPrimary : Input.EquipSecondary);
             }
         }
+    }
+
+    /**
+     * Lone Survivr and grenadier (who carries a katana): melee for finishing knocked players, and for anyone in
+     * arm's reach while our gun is empty or reloading, or while they can't shoot back.
+     */
+    wantsMelee(): boolean {
+        const p = this.player;
+        const t = this.target;
+        if (p.role !== "last_man" && p.role !== "grenadier") return false;
+        if (!t || t.dead || !this.targetVisible || this.retreating) return false;
+        const d = v2.distance(p.pos, t.pos);
+        if (t.downed) {
+            // walking up to someone with their friends around gets us killed: shoot them instead
+            return d < 14 && this.coastClear();
+        }
+        // (a bit further once we've started, so we don't flick back and forth)
+        if (d > (this.meleeMode ? 7 : 4.5)) return false;
+        const gun = GUN_SLOTS.some((s) => p.weapons[s].ammo > 0 && this.gunScore(s, d) > 0);
+        if (!gun || p.isReloading()) return true;
+        // a fist fight against someone without a gun saves the ammo, and they can't punish it
+        return !isArmed(t) && this.coastClear();
+    }
+
+    /** No enemy on their feet close by (other than our target), and nobody hit us in the last moments. */
+    coastClear(): boolean {
+        const p = this.player;
+        const now = this.comms.time;
+        if (now - this.hurtAt < 1.5) return false;
+        for (const s of this.comms.sightingsFor(p.teamId)) {
+            const e = s.enemy;
+            if (e === this.target || e.dead || e.downed || now - s.time > 4) continue;
+            if (v2.distance(s.pos, p.pos) < 35) return false;
+        }
+        return true;
     }
 
     pickHeal() {
@@ -2596,17 +2826,34 @@ class OfflineBot {
         // medic: every heal and boost also lands on teammates close by, so heal for the group, not just ourselves
         if (p.hasPerk("aoe_heal") && !(this.targetVisible && enemyDist < 20)) {
             let groupMissing = missing;
-            let lowBoost = 0;
-            for (const m of this.game.playerBarn.livingPlayers) {
-                if (m === p || m.teamId !== p.teamId || m.downed) continue;
+            let bandaged = Math.min(15, missing);
+            let mates = 0;
+            const boostGain = { soda: Math.min(25, 100 - p.boost), painkiller: Math.min(50, 100 - p.boost) };
+            for (const m of this.comms.teamOf(p.teamId)) {
+                if (m === p || m.dead || m.downed || !util.sameLayer(m.layer, p.layer)) continue;
                 if (v2.distance(m.pos, p.pos) > GameConfig.player.medicHealRange - 1) continue;
+                mates++;
                 groupMissing += 100 - m.health;
-                if (m.boost < 50) lowBoost++;
+                bandaged += Math.min(15, 100 - m.health);
+                boostGain.soda += Math.min(25, 100 - m.boost);
+                boostGain.painkiller += Math.min(50, 100 - m.boost);
             }
             if (groupMissing >= 90 && count("healthkit")) return use("healthkit");
-            if (groupMissing >= 30 && count("bandage")) return use("bandage");
-            if (lowBoost >= 2 && count("painkiller")) return use("painkiller");
-            if (lowBoost >= 2 && count("soda")) return use("soda");
+            if (bandaged >= 20 && count("bandage")) return use("bandage");
+            // adrenaline for a crowd: worth it once at least two more people get most of it
+            if (mates >= 2) {
+                if (boostGain.painkiller >= 110 && count("painkiller")) return use("painkiller");
+                if (boostGain.soda >= 55 && count("soda")) return use("soda");
+            } else if (mates === 1 && this.patientNear()) {
+                // one person who came to us for it
+                if (count("bandage") && bandaged >= 10) return use("bandage");
+                if (count("soda") && boostGain.soda >= 25) return use("soda");
+            }
+        }
+
+        // nearly at a medic, or being treated: save our own items (using them would slow us down, too)
+        if (this.duty?.kind === "patient" && this.medic && p.health > 30) {
+            if (v2.distance(p.pos, this.medic.pos) < 25) return;
         }
 
         if (safe) {
@@ -2617,9 +2864,9 @@ class OfflineBot {
                 if (bandages && missing >= 12) return use("bandage");
             }
             // trouble's coming: top boost right up; otherwise keep it at the level's usual mark
-            const goal = this.expectFight()
-                ? Math.max(sk.boostTarget, Math.min(100, sk.boostTarget + 30))
-                : sk.boostTarget;
+            // (recon and the Lone Survivr live off their speed, which half a bar of adrenaline adds to)
+            const usual = p.role === "recon" || p.role === "last_man" ? Math.max(sk.boostTarget, 65) : sk.boostTarget;
+            const goal = this.expectFight() ? Math.max(usual, Math.min(100, sk.boostTarget + 30)) : usual;
             if (goal > 0 && p.boost < goal) {
                 const need = goal - p.boost;
                 if (count("painkiller") && (need >= 40 || !count("soda"))) return use("painkiller");
@@ -2684,7 +2931,8 @@ class OfflineBot {
         if (!this.skill.revives || !this.game.isTeamMode || p.downed) return;
         const faction = this.game.map.factionMode;
         // picking people up is the support's job: it goes further for it and takes over from others
-        const medic = this.role === "support" && !!this.plan;
+        // (and a medic's even more so: everyone around gets picked up at once)
+        const medic = (this.role === "support" && !!this.plan) || p.hasPerk("aoe_heal");
         const range = (faction ? 32 : 26) + this.skill.level * 3 + (medic ? 12 : 0);
         let best: Player | undefined;
         let bestScore = Infinity;
@@ -2873,7 +3121,7 @@ class OfflineBot {
         const p = this.player;
         return GUN_SLOTS.some((slot) => {
             const def = gunDef(p.weapons[slot].type);
-            if (!def) return false;
+            if (!def || isUtilityGun(p.weapons[slot].type)) return false;
             return p.weapons[slot].ammo > 0 || (p.invManager.isValid(def.ammo) && p.invManager.get(def.ammo) > 0);
         });
     }
@@ -3730,7 +3978,25 @@ class OfflineBot {
                     // pushing: come at them from our side of the pinch
                     goal = this.planGoal;
                 }
+                // (with a good spot against several of them: let them come around the corner one by one)
+                if (this.loneSpot && now - this.lastSeenAt < 6) {
+                    goal = this.loneSpot;
+                    if (this.lastSeenPos) aim = v2.normalizeSafe(v2.sub(this.lastSeenPos, p.pos), dir);
+                }
                 move = v2.distance(goal, p.pos) > 1.5 ? this.moveTo(goal, dt) : v2.create(0, 0);
+                // support fire: keep the spot they ducked behind under fire so teammates can move up on them
+                if (
+                    (p.role === "lieutenant" || p.role === "captain") && usingGun && weapDef.fireMode === "auto"
+                    && this.lastSeenPos && now - this.lastSeenAt < 3 && !healing && this.reactionTimer <= 0
+                    && p.weapons[p.curWeapIdx].ammo > weapDef.maxClip * 0.3
+                ) {
+                    const d = v2.distance(this.lastSeenPos, p.pos);
+                    if (d > 10 && d < Math.min(45, (bulletDef(weapDef)?.distance ?? 100) * 0.9)) {
+                        aim = v2.normalizeSafe(v2.sub(v2.add(this.lastSeenPos, this.aimOffset), p.pos), dir);
+                        if (v2.dot(this.aimDir, aim) > Math.cos(0.25)) this.shoot = this.shootStart = true;
+                        if (d < 22) move = v2.mul(v2.perp(dir), this.strafeSign * sk.strafe);
+                    }
+                }
             } else if (usingGun) {
                 const range = bulletDef(weapDef)?.distance ?? 100;
                 const isShotgun = weapDef.bulletCount > 1;
@@ -3755,16 +4021,23 @@ class OfflineBot {
                     else if (this.role === "overwatch") ideal = Math.max(ideal, 24);
                     else if (this.role === "support") ideal = Math.max(ideal, 15);
                 }
+                // promoted roles keep the distance their job is done from
+                const recon = p.role === "recon";
+                if (recon) ideal = Math.min(ideal, 9);
+                else if (p.role === "marksman" && !isShotgun) ideal = Math.max(ideal, 28);
+                else if (p.role === "lieutenant" && !isShotgun && !this.punish) ideal = Math.max(ideal, 18);
+                else if (p.role === "medic" || p.role === "bugler") ideal = Math.max(ideal, isShotgun ? 8 : 17);
                 // a scoped long gun: hang back and fight from as far as the scope lets us see
                 if (!isShotgun && weapDef.fireMode === "single" && this.zoomMul() > 1.2) {
                     ideal = Math.max(ideal, Math.min(range * 0.5, this.viewRange() * 0.45));
                 }
                 this.strafeTimer -= dt;
                 if (this.strafeTimer <= 0) {
-                    this.strafeTimer = util.random(0.4, 1.4) * sk.strafePeriod;
+                    // (recon keeps going one way long enough to get around them)
+                    this.strafeTimer = util.random(0.4, 1.4) * sk.strafePeriod * (recon ? 1.8 : 1);
                     this.strafeSign = -this.strafeSign;
                 }
-                let strafe = v2.mul(v2.perp(dir), this.strafeSign * sk.strafe);
+                let strafe = v2.mul(v2.perp(dir), this.strafeSign * (recon ? Math.max(0.7, sk.strafe * 1.4) : sk.strafe));
                 // squads spread out around a shared target instead of standing in a line
                 if (sk.flanks && this.comms.focusOn(p, target) > 0) {
                     const flank = ((p.__id % 3) - 1) * 0.8;
@@ -3806,6 +4079,11 @@ class OfflineBot {
                     && v2.distance(p.pos, this.planGoal) > 4
                 ) {
                     move = v2.add(v2.mul(this.moveTo(this.planGoal, dt), 1.2), v2.mul(strafe, 0.3));
+                }
+                if (this.loneSpot) {
+                    // to the spot where only one of them can see us, then small steps around it
+                    const off = v2.distance(p.pos, this.loneSpot);
+                    move = off > 1.2 ? this.moveTo(this.loneSpot, dt) : v2.mul(strafe, 0.5);
                 }
                 if (healing) move = v2.mul(move, 0.5);
 
@@ -3875,7 +4153,7 @@ class OfflineBot {
         } else if (intent === "retreat" && target) {
             // break line of sight (cover if there is any, otherwise run, towards teammates/zone), heal once hidden
             const away = v2.normalizeSafe(v2.sub(p.pos, target.pos), toZone);
-            const mate = this.nearestTeammate();
+            const mate = this.medic ?? this.nearestTeammate();
             const toMate = mate && v2.distance(mate.pos, p.pos) > 6
                 ? v2.normalizeSafe(v2.sub(mate.pos, p.pos), away)
                 : v2.create(0, 0);
@@ -3944,6 +4222,9 @@ class OfflineBot {
         } else if (intent === "plan" && this.planGoal) {
             // our part of the squad plan: rotating, flanking, forming up, waiting in ambush
             move = this.moveTo(this.planGoal, dt);
+        } else if (intent === "duty" && this.duty) {
+            const at = this.duty.follow?.pos ?? this.duty.pos;
+            move = v2.distance(p.pos, at) > this.duty.near ? this.moveTo(at, dt) : v2.create(0, 0);
         } else if (intent === "hunt" && this.huntPos) {
             // go where a teammate spotted an enemy
             move = this.moveTo(this.huntPos, dt);
@@ -4437,6 +4718,7 @@ class OfflineBot {
             this.role = "entry";
             this.planSide = 0;
         }
+        if (PROMOTED_SQUAD_ROLE[p.role]) this.role = PROMOTED_SQUAD_ROLE[p.role];
         this.pushGo = this.entryReady(plan);
         const armed = this.hasUsableGun();
 
@@ -4615,6 +4897,356 @@ class OfflineBot {
         }
     }
 
+    // ------------------------------------------------------------------
+    // Promoted roles: commander, lieutenant, medic, marksman, recon, grenadier, bugler, Lone Survivr
+    // ------------------------------------------------------------------
+
+    /**
+     * Commander (and the captain who takes over): sizes up what the team can see every few seconds and pings
+     * an order, like a player would: attack where we have the numbers, cover me, move into the zone, group up.
+     */
+    command() {
+        const p = this.player;
+        const now = this.comms.time;
+        if (!this.game.map.factionMode || !isCommander(p) || p.downed || now < this.nextCommandAt) return;
+        this.nextCommandAt = now + 2;
+        const mates = this.comms.teamOf(p.teamId).filter((m) => m !== p && !m.dead && !m.downed);
+        const matesNear = (pos: Vec2, r: number) => mates.filter((m) => v2.distance(m.pos, pos) < r).length;
+        const order = (type: TeamOrder["type"], ping: string, pos: Vec2, wait: number) => {
+            if (!this.comms.ping(p, ping, pos, 4)) return;
+            this.comms.giveOrder(p, type, pos);
+            this.nextCommandAt = now + wait;
+        };
+        const known = [...this.comms.sightingsFor(p.teamId)].filter((s) =>
+            !s.enemy.dead && !s.enemy.downed && now - s.time < 5 && !this.deadly(s.pos)
+        );
+
+        const onUs = known.filter((s) => v2.distance(s.pos, p.pos) < 30).length;
+        if (onUs > matesNear(p.pos, 25) + 1) return order("defend", "ping_help", p.pos, 10);
+
+        // the biggest group of enemies we outnumber
+        let best: Vec2 | undefined;
+        let bestScore = 0;
+        for (const s of known) {
+            if (v2.distance(s.pos, p.pos) > 120) continue;
+            const enemies = known.filter((o) => v2.distance(o.pos, s.pos) < 18).length;
+            const ours = matesNear(s.pos, 50);
+            if (ours < 3 || ours < enemies * 1.3) continue;
+            const score = enemies + Math.min(ours / enemies, 4) * 0.5 - v2.distance(s.pos, p.pos) * 0.02;
+            if (score > bestScore) {
+                bestScore = score;
+                best = s.pos;
+            }
+        }
+        if (best) return order("attack", "ping_danger", best, 9);
+
+        // time to move: call everyone to the side of the zone we're on
+        const gas = this.game.gas;
+        if (this.zoneUnsafe(p.pos) && !this.strikeZoneAt(p.pos)) {
+            const out = v2.normalizeSafe(v2.sub(p.pos, gas.posNew), v2.create(1, 0));
+            return order("move", "ping_coming", v2.add(gas.posNew, v2.mul(out, gas.radNew * 0.6)), 18);
+        }
+        // on our own: call the team over
+        if (matesNear(p.pos, 30) < 3 && matesNear(p.pos, 90) >= 3) order("move", "ping_coming", p.pos, 25);
+    }
+
+    /** Where our role, the commander or our health wants us, if anywhere (chooseIntent weighs it up). */
+    pickDuty(dt: number) {
+        const p = this.player;
+        const now = this.comms.time;
+        const prev = this.duty;
+        this.duty = undefined;
+        this.medic = undefined;
+        if (!this.game.isTeamMode || p.downed) return;
+        const consider = (d: Duty) => {
+            if (this.deadly(d.pos) || (this.outsideZone && this.zoneUnsafe(d.pos))) return;
+            if (!this.duty || d.score > this.duty.score) this.duty = d;
+        };
+        this.seeMedic(dt, prev, consider);
+        if (p.hasPerk("aoe_heal")) this.treatTeam(prev, consider);
+        if (!this.game.map.factionMode) return;
+
+        const armed = this.hasUsableGun();
+        const order = this.comms.orders.get(p.teamId);
+        if (order && order.from !== p && !order.from.dead && now - order.time < 14 && p.role !== "last_man") {
+            const human = !order.from.bot;
+            const d = v2.distance(p.pos, order.pos);
+            const fit = order.type !== "attack" || (armed && p.health > 45);
+            const joined = order.takers.has(p);
+            if (fit && d < (human ? 100 : 70) && (joined || order.takers.size < (human ? 24 : 12))) {
+                order.takers.add(p);
+                // fan out around the spot rather than stacking on it
+                const ang = p.__id * 2.4;
+                const spread = v2.mul(v2.create(Math.cos(ang), Math.sin(ang)), order.type === "attack" ? 5 : 7);
+                const score = human ? 68 : 58;
+                consider({ kind: "order", pos: v2.add(order.pos, spread), near: 4, stay: false, score });
+            }
+        }
+
+        const go = (pos: Vec2, near: number, score: number) =>
+            consider({ kind: "position", pos, near, stay: false, score });
+        // the enemy our role should be dealing with, out of everyone the team can see
+        const pickEnemy = (range: number, worth: (s: Sighting) => number) => {
+            if (p.health < 50 || this.retreating) return undefined;
+            let best: Sighting | undefined;
+            let bestScore = 0;
+            for (const s of this.comms.sightingsFor(p.teamId)) {
+                const d = v2.distance(s.pos, p.pos);
+                if (s.enemy.dead || now - s.time > 4 || d > range || this.deadly(s.pos)) continue;
+                const score = worth(s) - d * 0.1;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = s;
+                }
+            }
+            return best;
+        };
+        // a spot `dist` from `pos`, on our side of it
+        const from = (pos: Vec2, dist: number) =>
+            v2.add(pos, v2.mul(v2.normalizeSafe(v2.sub(p.pos, pos), v2.create(1, 0)), dist));
+        const withCrowd = (near: number, score: number) => {
+            const c = this.comms.crowdNear(p, 90);
+            if (c) consider({ kind: "position", pos: c.mate.pos, follow: c.mate, near, stay: false, score });
+        };
+
+        switch (p.role) {
+            case "leader":
+            case "captain":
+                // leads from within the team, not on its own
+                withCrowd(14, 48);
+                break;
+            case "bugler":
+                // always within earshot of as many people as possible
+                withCrowd(10, 60);
+                break;
+            case "lieutenant": {
+                // backs up the nearest fight from mid range
+                const s = armed ? pickEnemy(75, (s) => (s.enemy.downed || s.by === p ? 0 : 10)) : undefined;
+                if (s) go(from(s.pos, 20), 4, 57);
+                else withCrowd(18, 42);
+                break;
+            }
+            case "marksman": {
+                const worth = (s: Sighting) =>
+                    s.enemy.downed || !s.enemy.perks.length ? 0 : HIGH_VALUE_ROLES.has(s.enemy.role) ? 16 : 11;
+                const s = armed ? pickEnemy(90, worth) : undefined;
+                if (s) go(from(s.pos, 32), 4, 57);
+                break;
+            }
+            case "recon": {
+                // runs around behind them: wide of them first, then in from the back
+                const s = armed ? pickEnemy(75, (s) => (s.enemy.downed ? 0 : 10)) : undefined;
+                if (!s) break;
+                const facing = s.enemy.dir;
+                const off = v2.sub(p.pos, s.pos);
+                const side = v2.dot(v2.perp(facing), off) >= 0 ? 1 : -1;
+                const inFront = v2.dot(facing, off) > 0;
+                go(v2.add(s.pos, inFront ? v2.mul(v2.perp(facing), side * 22) : v2.mul(facing, -11)), 3, 57);
+                break;
+            }
+            case "grenadier": {
+                // within throwing range of wherever they're bunched up
+                if (!p.invManager.has("mirv") && !p.invManager.has("frag")) break;
+                const all = [...this.comms.sightingsFor(p.teamId)].filter((s) => !s.enemy.dead && now - s.time < 4);
+                const s = pickEnemy(70, (s) => {
+                    const n = all.filter((o) => v2.distance(o.pos, s.pos) < 9).length;
+                    return n >= 2 ? 5 + n * 3 : 0;
+                });
+                if (s) go(from(s.pos, 20), 3, 57);
+                break;
+            }
+            case "last_man": {
+                // two of them left: stick together
+                const partner = this.comms.teamOf(p.teamId).find((m) => m !== p && !m.dead && !m.downed);
+                if (partner && p.__id > partner.__id) {
+                    consider({ kind: "position", pos: partner.pos, follow: partner, near: 16, stay: false, score: 52 });
+                }
+                // knocked players nobody is guarding
+                const s = pickEnemy(45, (s) => {
+                    if (!s.enemy.downed) return 0;
+                    let guards = 0;
+                    for (const o of this.comms.sightingsFor(p.teamId)) {
+                        if (!o.enemy.dead && !o.enemy.downed && v2.distance(o.pos, s.pos) < 15) guards++;
+                    }
+                    return guards === 0 ? 10 : 0;
+                });
+                if (s) go(s.pos, 1.5, 64);
+                // and anyone who's wandered off from the rest
+                const alone = pickEnemy(70, (s) => {
+                    if (s.enemy.downed) return 0;
+                    for (const o of this.comms.sightingsFor(p.teamId)) {
+                        if (o !== s && !o.enemy.dead && !o.enemy.downed && v2.distance(o.pos, s.pos) < 20) return 0;
+                    }
+                    return 10;
+                });
+                if (alone) go(from(alone.pos, 12), 4, 55);
+                break;
+            }
+        }
+    }
+
+    /**
+     * Lone Survivr against several enemies: uses walls, buildings and trees to take them one at a time. Looks for
+     * a spot close by that only one of them has a line to; failing that, makes for the nearest building.
+     */
+    pickLoneSpot(dt: number) {
+        const p = this.player;
+        const now = this.comms.time;
+        this.loneSpotTimer -= dt;
+        if (p.role !== "last_man" || !this.target || this.target.downed || this.retreating) {
+            this.loneSpot = undefined;
+            return;
+        }
+        if (this.loneSpotTimer > 0) return;
+        this.loneSpotTimer = 0.7;
+        this.loneSpot = undefined;
+        const foes: Vec2[] = [];
+        for (const s of this.comms.sightingsFor(p.teamId)) {
+            const e = s.enemy;
+            if (e.dead || e.downed || now - s.time > 4 || v2.distance(s.pos, p.pos) > 50) continue;
+            foes.push(s.pos);
+        }
+        if (foes.length < 2 || foes.some((f) => v2.distance(f, p.pos) < 6)) return;
+
+        // how bad it is to stand somewhere: every gun past the first one counts, and no shot at anyone is a waste
+        const badness = (at: Vec2) => {
+            let see = 0;
+            for (const f of foes) if (this.lineClear(f, at)) see++;
+            return see === 0 ? 2.5 : (see - 1) * 3;
+        };
+        const here = badness(p.pos);
+        if (here === 0) {
+            this.loneSpot = v2.copy(p.pos);
+            return;
+        }
+        let best: Vec2 | undefined;
+        let bestScore = here - 1;
+        for (let i = 0; i < 12; i++) {
+            const ang = (i / 12) * Math.PI * 2;
+            const dir = v2.create(Math.cos(ang), Math.sin(ang));
+            for (const d of [2.5, 5, 8, 12]) {
+                const at = v2.add(p.pos, v2.mul(dir, d));
+                if (!this.isPathClear(p.pos, at)) break;
+                if (this.deadly(at) || foes.some((f) => v2.distance(f, at) < 8)) continue;
+                const cost = d * 0.2 - (this.comms.buildingAt(this.game, at) ? 0.7 : 0);
+                if (cost >= bestScore) continue;
+                const score = badness(at) + cost;
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = at;
+                }
+            }
+        }
+        if (!best && here >= 6 && !this.comms.buildingAt(this.game, p.pos)) {
+            // out in the open with three or more on us: get to a building, unless they're in the way
+            const b = this.comms.buildingNear(this.game, p.pos, 35);
+            const dir = b && v2.normalizeSafe(v2.sub(b, p.pos), v2.create(1, 0));
+            const blocked = !b || !dir || this.deadly(b) || foes.some((f) =>
+                v2.distance(f, b) < 10 || v2.dot(v2.normalizeSafe(v2.sub(f, p.pos), dir), dir) > 0.7
+            );
+            if (!blocked) best = b;
+        }
+        this.loneSpot = best;
+    }
+
+    /** Hurt or out of adrenaline: go to a teammate with the medic's healing aura and stay until treated. */
+    seeMedic(dt: number, prev: Duty | undefined, consider: (d: Duty) => void) {
+        const p = this.player;
+        const now = this.comms.time;
+        if (p.hasPerk("aoe_heal")) return;
+        // once we've started, keep at it until properly patched up
+        const started = prev?.kind === "patient";
+        const hurt = p.health < (started ? 90 : 65);
+        const tired = p.boost < (started ? 45 : 20) && !p.invManager.has("soda") && !p.invManager.has("painkiller");
+        if ((!hurt && !tired) || now < this.noMedicUntil) {
+            this.medicWait = 0;
+            return;
+        }
+        let best: Player | undefined;
+        let bestDist = hurt ? 65 : 30;
+        for (const m of this.comms.teamOf(p.teamId)) {
+            if (m === p || m.dead || m.downed || !m.hasPerk("aoe_heal") || !util.sameLayer(m.layer, p.layer)) continue;
+            if (hurt ? !hasMedicine(m) : !m.invManager.has("soda") && !m.invManager.has("painkiller")) continue;
+            const d = v2.distance(m.pos, p.pos);
+            if (d < bestDist) {
+                bestDist = d;
+                best = m;
+            }
+        }
+        if (!best) return;
+        const there = bestDist < GameConfig.player.medicHealRange - 1;
+        // next to them and nothing's happening: don't stand there forever
+        if (there) this.medicWait = best.actionType === GameConfig.Action.UseItem ? 0 : this.medicWait + dt;
+        if (this.medicWait > 8) {
+            this.medicWait = 0;
+            this.noMedicUntil = now + 25;
+            this.comms.wantsMedic.delete(p);
+            return;
+        }
+        this.medic = best;
+        this.comms.wantsMedic.set(p, now + 3);
+        // a real player can't read our mind: ask
+        if (there && !best.bot) this.comms.ping(p, "emote_medical", p.pos, 12);
+        const score = hurt ? 60 + (65 - Math.min(p.health, 65)) * 0.15 : 46;
+        consider({ kind: "patient", pos: best.pos, follow: best, near: 4.5, stay: true, score });
+    }
+
+    /** Medic: someone who came to us for treatment is in range. */
+    patientNear(): boolean {
+        const p = this.player;
+        for (const m of this.comms.wantsMedic.keys()) {
+            if (m === p || m.dead || m.downed || m.teamId !== p.teamId) continue;
+            if (v2.distance(m.pos, p.pos) < GameConfig.player.medicHealRange - 1) return true;
+        }
+        return false;
+    }
+
+    /** Medic: go where healing helps the most people, otherwise stay close to the biggest crowd. */
+    treatTeam(prev: Duty | undefined, consider: (d: Duty) => void) {
+        const p = this.player;
+        const inv = p.invManager;
+        if (!hasMedicine(p)) return;
+        const heals = inv.has("healthkit") || inv.has("bandage");
+        const boosts = inv.has("soda") || inv.has("painkiller");
+        const needs = new Map<Player, number>();
+        for (const m of this.comms.teamOf(p.teamId)) {
+            if (m === p || m.dead || m.downed || !util.sameLayer(m.layer, p.layer)) continue;
+            if (v2.distance(m.pos, p.pos) > 70) continue;
+            let need = 0;
+            if (heals && m.health < 85) need += 100 - m.health;
+            if (boosts && m.boost < 40) need += 10;
+            // asked for it, or already on their way to us
+            if (need > 0 && this.comms.wantsMedic.has(m)) need += m.bot ? 15 : 60;
+            if (need > 0) needs.set(m, need);
+        }
+        let best: Player | undefined;
+        let bestNeed = 0;
+        let bestScore = 0;
+        for (const [m, own] of needs) {
+            let need = own;
+            for (const [o, n] of needs) {
+                if (o !== m && v2.distance(o.pos, m.pos) < GameConfig.player.medicHealRange - 2) need += n;
+            }
+            const score = need - v2.distance(m.pos, p.pos) * 1.2 + (prev?.follow === m ? 10 : 0);
+            if (score > bestScore) {
+                bestScore = score;
+                bestNeed = need;
+                best = m;
+            }
+        }
+        if (best && bestNeed >= 35) {
+            // people to treat beats trading shots from far away, not someone right on top of us
+            const enemy = this.target && this.targetVisible ? v2.distance(this.target.pos, p.pos) : Infinity;
+            const score = bestNeed >= 60 && enemy > 20 ? 78 : 62;
+            consider({ kind: "medic", pos: best.pos, follow: best, near: 4, stay: true, score });
+            return;
+        }
+        const crowd = this.comms.crowdNear(p, 90);
+        if (crowd) {
+            consider({ kind: "position", pos: crowd.mate.pos, follow: crowd.mate, near: 9, stay: false, score: 56 });
+        }
+    }
+
     groupmates(): Player[] {
         const p = this.player;
         if (!this.game.isTeamMode) return [];
@@ -4707,7 +5339,9 @@ class OfflineBot {
         }
         // call out new enemies nobody on the team has spotted yet
         const t = this.target;
-        if (t && this.targetVisible && !this.comms.knownByTeam(p, t, 6)) {
+        // (a commander's pings are orders to the whole team: command() decides those)
+        const commanding = this.game.map.factionMode && isCommander(p);
+        if (t && this.targetVisible && !commanding && !this.comms.knownByTeam(p, t, 6)) {
             this.comms.ping(p, "ping_danger", t.pos, 5);
         }
         if (t && this.targetVisible && p.health < 35) {
@@ -4933,7 +5567,8 @@ class OfflineBot {
             if (now > plan.until || p.downed) this.throwPlan = undefined;
             return;
         }
-        if (!sk.throwsGrenades || now < this.nextThrowAt || p.downed) return;
+        if (now < this.nextThrowAt || p.downed) return;
+        if (this.throwAtCrowd() || !sk.throwsGrenades) return;
         if (p.actionType !== GameConfig.Action.None) return;
         const target = this.target;
         if (!target || target.dead) return;
@@ -4979,6 +5614,65 @@ class OfflineBot {
         const settle = 1.6 + 0.037 * d;
         const cook = Math.max(0, fuse - settle - 0.4) * sk.cookSkill;
         this.startThrow(nade, spot, cook);
+    }
+
+    /**
+     * Grenadier and Lone Survivr: grenades are a main weapon, not an occasional one. Looks at every enemy the
+     * team knows about and throws where it catches the most of them, moving or not.
+     */
+    throwAtCrowd(): boolean {
+        const p = this.player;
+        const sk = this.skill;
+        const grenadier = p.role === "grenadier";
+        if (!grenadier && p.role !== "last_man") return false;
+        // (pulling a grenade out would cancel a reload or a heal)
+        if (p.actionType !== GameConfig.Action.None || this.specialShot || this.meleeMode) return false;
+        // the Lone Survivr has a machine gun and no one to cover it: while someone's shooting at it that beats a
+        // grenade, so it throws whenever they're all out of sight (behind cover, around the corner) instead
+        if (!grenadier && (this.standing > 0 || !this.hasUsableGun())) return false;
+        const inv = p.invManager;
+        const mirvs = inv.get("mirv");
+        const frags = inv.get("frag");
+        if (!mirvs && !frags) return false;
+
+        const now = this.comms.time;
+        const known: Array<{ pos: Vec2; vel: Vec2; worth: number }> = [];
+        for (const s of this.comms.sightingsFor(p.teamId)) {
+            const e = s.enemy;
+            if (e.dead || now - s.time > 2.5 || !util.sameLayer(e.layer, p.layer)) continue;
+            if (v2.distance(s.pos, p.pos) > 38) continue;
+            known.push({ pos: s.pos, vel: e.moveVel, worth: e.downed ? 0.7 : 1 });
+        }
+        // a grenadier barely feels its own blasts (Flak Jacket)
+        const minDist = grenadier ? 8 : 12;
+        const mates = this.comms.teamOf(p.teamId);
+        let best: Vec2 | undefined;
+        let bestWorth = 0;
+        for (const k of known) {
+            // where they're heading, as far as this level reads it
+            const at = v2.add(k.pos, v2.mul(k.vel, 1.2 * sk.lead));
+            const d = v2.distance(p.pos, at);
+            if (d < minDist || d > 28) continue;
+            if (mates.some((m) => m !== p && !m.dead && v2.distance(m.pos, at) < 9)) continue;
+            let worth = 0;
+            for (const o of known) if (v2.distance(o.pos, k.pos) < 8) worth += o.worth;
+            if (worth > bestWorth) {
+                bestWorth = worth;
+                best = at;
+            }
+        }
+        if (!best) return false;
+        const crowd = bestWorth >= 1.6;
+        const eager = grenadier ? Math.max(0.2, sk.throwChance * 2.2) : Math.max(0.4, sk.throwChance * 2.5);
+        const chance = Math.min(0.9, eager * (crowd ? 1.8 : grenadier ? 0.7 : 1));
+        if (Math.random() > chance) return false;
+        // MIRVs cover more ground: for crowds first
+        const nade = mirvs && (crowd || !frags) ? "mirv" : "frag";
+        const def = GameObjectDefs.typeToDefSafe(nade) as { fuseTime?: number } | undefined;
+        const settle = 1.6 + 0.037 * v2.distance(p.pos, best);
+        this.startThrow(nade, best, Math.max(0, (def?.fuseTime ?? 4) - settle - 0.4) * sk.cookSkill);
+        this.nextThrowAt = now + (grenadier ? util.random(2.5, 4.5) : util.random(4, 6));
+        return true;
     }
 
     startThrow(type: string, target: Vec2, cook: number) {
@@ -5081,11 +5775,17 @@ class OfflineBot {
                     return;
                 }
             } else if (w.type === "bugle" && p.hasPerk("inspiration")) {
-                let mates = 0;
-                for (const m of this.game.playerBarn.livingPlayers) {
-                    if (m !== p && m.teamId === p.teamId && !m.downed && v2.distance(m.pos, p.pos) < 30) mates++;
+                // everyone within 30 gets the speed, and it's ready again every 8 seconds: play it whenever someone
+                // can do something with it (a fight, running from the gas), ourselves included when in trouble
+                let inAction = 0;
+                for (const m of this.comms.teamOf(p.teamId)) {
+                    if (m === p || m.dead || m.downed || v2.distance(m.pos, p.pos) > 29) continue;
+                    if (m.hasteType !== GameConfig.HasteType.None) continue;
+                    const busy = fighting || !!this.comms.targets.get(m) || m.shotSlowdownTimer > 0;
+                    if (busy || this.game.gas.isInGas(m.pos)) inAction++;
                 }
-                if (mates >= 2 && (fighting || this.expectFight())) {
+                const onTop = !!this.target && this.targetVisible && v2.distance(p.pos, this.target.pos) < 8;
+                if (!onTop && (inAction >= 1 || this.retreating || this.game.gas.isInGas(p.pos))) {
                     this.specialShot = { slot, until: now + 2 };
                     return;
                 }
@@ -5222,6 +5922,11 @@ class OfflineBot {
             case "hunt":
                 // never into the gas or an airstrike zone after a sound
                 return !p.downed && !!this.huntPos && this.hasUsableGun() && !this.deadly(this.huntPos);
+            case "duty": {
+                const duty = this.duty;
+                if (p.downed || !duty || duty.follow?.dead) return false;
+                return duty.stay || v2.distance(p.pos, duty.follow?.pos ?? duty.pos) > duty.near;
+            }
             case "loot":
                 return !p.downed && !!this.lootTarget && !this.lootTarget.destroyed;
             case "crate":
@@ -5369,6 +6074,7 @@ class OfflineBot {
         );
         consider("airdrop", 46 + (best < 60 ? 10 : 0) + hungry);
         consider("plan", this.plan?.strategy === "push" ? 55 : 44);
+        if (this.duty) consider("duty", this.duty.score);
         consider(
             "hunt",
             (p.health > 40 ? 35 : 15) + a * (20 * (ready - 0.5) + 15 * ready * this.lateness + 10 * this.form),
