@@ -149,98 +149,100 @@ const SCOPES = ["1xscope", "2xscope", "4xscope", "8xscope", "15xscope"];
  *   9-10 expert: near-instant reactions, tight aim, never flinches, full teamwork; 10 is meant to be hard
  *
  * The rows are spaced so each level beats the one below about 80% of the time in 1v1s with the same gear.
+ * Levels 7-9 were then eased back a little towards level 6 (7 keeps 75% of its edge over 6, 8 keeps 80%,
+ * 9 keeps 85%), so they're still a step up from 6 and from each other, just not as steep.
  */
 const LEVEL_TABLE = {
     // --- reflexes & aim ------------------------------------------------------
     /** seconds before reacting to a newly spotted enemy */
-    reaction: [2.6, 2, 1.5, 1.2, 0.94, 0.73, 0.59, 0.44, 0.32, 0.18],
+    reaction: [2.6, 2, 1.5, 1.2, 0.94, 0.73, 0.62, 0.5, 0.38, 0.18],
     /** seconds between decisions */
-    thinkInterval: [1.2, 0.89, 0.7, 0.58, 0.47, 0.37, 0.31, 0.23, 0.18, 0.11],
+    thinkInterval: [1.2, 0.89, 0.7, 0.58, 0.47, 0.37, 0.33, 0.26, 0.21, 0.11],
     /** aim error radius (world units) at 10 units of distance */
-    aimError: [17, 12, 8.8, 6.8, 5.1, 3.8, 2.9, 2, 1.4, 0.72],
+    aimError: [17, 12, 8.8, 6.8, 5.1, 3.8, 3.12, 2.36, 1.76, 0.72],
     /** 0..1, how well the bot leads moving targets */
-    lead: [0, 0.012, 0.066, 0.14, 0.23, 0.32, 0.41, 0.54, 0.67, 0.83],
+    lead: [0, 0.012, 0.066, 0.14, 0.23, 0.32, 0.387, 0.496, 0.618, 0.83],
     /** max aim rotation speed (radians/sec) */
-    turnSpeed: [0.79, 1.2, 1.8, 2.4, 3.2, 4.3, 5.6, 7.7, 11, 16],
+    turnSpeed: [0.79, 1.2, 1.8, 2.4, 3.2, 4.3, 5.27, 7.02, 10, 16],
     /** extra random delay between taps with semi-auto guns */
-    tapDelay: [1.2, 1.1, 0.82, 0.65, 0.48, 0.34, 0.25, 0.16, 0.098, 0.046],
+    tapDelay: [1.2, 1.1, 0.82, 0.65, 0.48, 0.34, 0.273, 0.196, 0.134, 0.046],
     /** 0..1 chance of standing still for the instant of a semi-auto shot at range (moving adds spread) */
-    plantToShoot: [0, 0, 0, 0, 0, 0.021, 0.08, 0.23, 0.42, 0.67],
+    plantToShoot: [0, 0, 0, 0, 0, 0.021, 0.065, 0.188, 0.36, 0.67],
     /** 0..1 chance per decision of standing still while firing an automatic at range (tighter spread) */
-    burstPlant: [0, 0, 0, 0, 0, 0.021, 0.063, 0.14, 0.24, 0.4],
+    burstPlant: [0, 0, 0, 0, 0, 0.021, 0.053, 0.116, 0.207, 0.4],
     /** extra aim error (fraction) for a moment after getting hit: beginners panic, experts don't flinch */
-    panic: [1.5, 1.4, 1.1, 0.94, 0.72, 0.53, 0.4, 0.28, 0.18, 0.09],
+    panic: [1.5, 1.4, 1.1, 0.94, 0.72, 0.53, 0.43, 0.33, 0.23, 0.09],
     /**
      * 0..1 chance of quickswitching after a shot from a slow gun (pump shotgun, bolt-action), from level 5 on
      * (see UNLOCK_LEVEL.quickSwap): level 5 often forgets, 10 never does
      */
-    quickSwitch: [0, 0, 0, 0, 0.3, 0.44, 0.59, 0.73, 0.85, 0.95],
+    quickSwitch: [0, 0, 0, 0, 0.3, 0.44, 0.55, 0.67, 0.79, 0.95],
     /** seconds after the shot before the quickswitch: the later it comes, the less of the pump it skips */
-    quickSwitchDelay: [0, 0, 0, 0, 0.34, 0.28, 0.21, 0.14, 0.088, 0.043],
+    quickSwitchDelay: [0, 0, 0, 0, 0.34, 0.28, 0.228, 0.168, 0.117, 0.043],
     /** 0..1 chance per decision of freezing up in a fight and not shooting until the next decision */
-    hesitation: [0.35, 0.32, 0.23, 0.17, 0.11, 0.059, 0.025, 0, 0, 0],
+    hesitation: [0.35, 0.32, 0.23, 0.17, 0.11, 0.059, 0.034, 0.012, 0.009, 0],
     /**
      * 0..1, how much the bot adapts its priorities to how things are going: its gear, how far into the game
      * it is, and whether it's been winning or losing its fights
      */
-    adapt: [0, 0, 0.016, 0.089, 0.19, 0.31, 0.42, 0.57, 0.71, 0.85],
+    adapt: [0, 0, 0.016, 0.089, 0.19, 0.31, 0.392, 0.518, 0.65, 0.85],
     /** how far the bot notices enemies */
-    sight: [11, 15, 20, 23, 27, 31, 35, 39, 43, 50],
+    sight: [11, 15, 20, 23, 27, 31, 34, 37, 41, 50],
 
     // --- movement in fights --------------------------------------------------------
     /** 0..1 chance per check of noticing and sidestepping a bullet */
-    dodge: [0, 0, 0, 0, 0.038, 0.09, 0.16, 0.28, 0.43, 0.67],
+    dodge: [0, 0, 0, 0, 0.038, 0.09, 0.143, 0.242, 0.379, 0.67],
     /** 0..1 chance of noticing an enemy grenade and running */
-    grenadeSense: [0, 0.012, 0.066, 0.14, 0.24, 0.34, 0.43, 0.56, 0.69, 0.84],
+    grenadeSense: [0, 0.012, 0.066, 0.14, 0.24, 0.34, 0.407, 0.516, 0.637, 0.84],
     /** how hard the bot strafes while shooting (0..1) */
-    strafe: [0, 0.03, 0.14, 0.23, 0.34, 0.44, 0.52, 0.64, 0.75, 0.87],
+    strafe: [0, 0.03, 0.14, 0.23, 0.34, 0.44, 0.5, 0.6, 0.7, 0.87],
     /** multiplier on time between strafe direction changes (lower = jukier) */
-    strafePeriod: [2.8, 2.4, 2, 1.7, 1.5, 1.4, 1.2, 1.1, 0.91, 0.75],
+    strafePeriod: [2.8, 2.4, 2, 1.7, 1.5, 1.4, 1.25, 1.16, 0.98, 0.75],
     /** 0..1, how well the bot keeps its gun's ideal fighting distance */
-    spacing: [0, 0.012, 0.066, 0.14, 0.23, 0.33, 0.44, 0.57, 0.68, 0.82],
+    spacing: [0, 0.012, 0.066, 0.14, 0.23, 0.33, 0.412, 0.522, 0.628, 0.82],
     /** sideways zig-zag when rushing with melee */
-    meleeZig: [0, 0, 0.008, 0.044, 0.095, 0.16, 0.22, 0.28, 0.33, 0.4],
+    meleeZig: [0, 0, 0.008, 0.044, 0.095, 0.16, 0.205, 0.256, 0.304, 0.4],
     /** melee aim error (radians), drifting like the gun aim */
-    meleeAimError: [2.2, 1.7, 1.3, 1, 0.79, 0.59, 0.43, 0.3, 0.2, 0.095],
+    meleeAimError: [2.2, 1.7, 1.3, 1, 0.79, 0.59, 0.47, 0.358, 0.259, 0.095],
     /** how far past its real reach the bot starts swinging (~1.1 is ideal: the hit lands a moment later) */
-    meleeRangeJudge: [2.9, 2.5, 2.1, 1.9, 1.7, 1.6, 1.5, 1.4, 1.3, 1.2],
+    meleeRangeJudge: [2.9, 2.5, 2.1, 1.9, 1.7, 1.6, 1.52, 1.44, 1.35, 1.2],
     /** extra random wait (seconds) before swinging again once the weapon is ready */
-    swingDelay: [1, 0.94, 0.73, 0.58, 0.45, 0.31, 0.21, 0.14, 0.088, 0.044],
+    swingDelay: [1, 0.94, 0.73, 0.58, 0.45, 0.31, 0.235, 0.174, 0.121, 0.044],
     /** where a throw lands, off by this fraction of the throw distance */
-    throwError: [0.83, 0.66, 0.53, 0.44, 0.35, 0.27, 0.22, 0.17, 0.13, 0.078],
+    throwError: [0.83, 0.66, 0.53, 0.44, 0.35, 0.27, 0.233, 0.19, 0.151, 0.078],
     /** 0..1, how well the bot cooks grenades so they blow up as they land instead of rolling around */
-    cookSkill: [0, 0, 0, 0, 0.018, 0.12, 0.33, 0.52, 0.67, 0.83],
+    cookSkill: [0, 0, 0, 0, 0.018, 0.12, 0.278, 0.44, 0.588, 0.83],
     /** 0..1 chance per decision of throwing when there's a good grenade opportunity */
-    throwChance: [0, 0, 0, 0.016, 0.087, 0.17, 0.21, 0.25, 0.3, 0.37],
+    throwChance: [0, 0, 0, 0.016, 0.087, 0.17, 0.2, 0.234, 0.28, 0.37],
     /** 0..1 chance per decision of ducking behind nearby cover to reload or heal mid-fight */
-    coverUse: [0, 0.012, 0.066, 0.14, 0.24, 0.34, 0.43, 0.55, 0.68, 0.83],
+    coverUse: [0, 0.012, 0.066, 0.14, 0.24, 0.34, 0.407, 0.508, 0.629, 0.83],
     /** 0..1, how readily the bot closes in on a hurt enemy when it's in better shape */
-    rush: [0, 0, 0.008, 0.047, 0.11, 0.2, 0.3, 0.45, 0.58, 0.77],
+    rush: [0, 0, 0.008, 0.047, 0.11, 0.2, 0.275, 0.4, 0.523, 0.77],
     /** 0..1 chance of stepping back out of reach while its own swing recovers */
-    meleeFootwork: [0, 0, 0, 0, 0.033, 0.08, 0.14, 0.22, 0.31, 0.44],
+    meleeFootwork: [0, 0, 0, 0, 0.033, 0.08, 0.125, 0.192, 0.275, 0.44],
 
     // --- targeting -----------------------------------------------------------------
     /** how strongly the bot prefers weakened enemies */
-    finisher: [0, 0.0024, 0.012, 0.019, 0.029, 0.041, 0.053, 0.067, 0.08, 0.096],
+    finisher: [0, 0.0024, 0.012, 0.019, 0.029, 0.041, 0.05, 0.0618, 0.0741, 0.096],
     /** how much the bot avoids wasting time on downed enemies when others are around */
     downedPenalty: [17, 16, 15, 14, 14, 13, 12, 11, 10, 8],
     /**
      * 0..1, how much the bot reads its opponents: their real armor and guns, picking the distance where its
      * own guns beat theirs, punishing reloads and heals, how many are in their squad, and grenades
      */
-    counterplay: [0, 0, 0.008, 0.047, 0.11, 0.19, 0.28, 0.42, 0.56, 0.75],
+    counterplay: [0, 0, 0.008, 0.047, 0.11, 0.19, 0.258, 0.374, 0.505, 0.75],
 
     // --- survival --------------------------------------------------------------------
     /** health below which the bot heals when safe */
-    healAt: [11, 17, 23, 30, 39, 49, 57, 64, 70, 76],
+    healAt: [11, 17, 23, 30, 39, 49, 55, 61, 67, 76],
     /** health below which the bot disengages to heal (0 = fights to the death) */
-    retreatAt: [0, 0, 0, 12, 18, 22, 25, 28, 30, 32],
+    retreatAt: [0, 0, 0, 12, 18, 22, 24, 27, 29, 32],
     /** boost level the bot tops up to with soda/pills (0 = never uses boosts) */
-    boostTarget: [0, 0, 0, 19, 31, 39, 46, 56, 62, 69],
+    boostTarget: [0, 0, 0, 19, 31, 39, 44, 53, 59, 69],
     /** backs off below this health when outnumbered by one (0 = never) */
-    outnumberedAt: [0, 0, 0, 0, 18, 32, 36, 40, 44, 48],
+    outnumberedAt: [0, 0, 0, 0, 18, 32, 35, 38, 42, 48],
     /** backs off below this health when outnumbered by two or more (0 = never) */
-    swarmedAt: [0, 0, 0, 0, 26, 47, 51, 55, 59, 63],
+    swarmedAt: [0, 0, 0, 0, 26, 47, 50, 53, 57, 63],
 
     // --- looting (the same at every level: the level only sets how well a bot fights) --------
     /** how far the bot looks for loot */
@@ -250,10 +252,40 @@ const LEVEL_TABLE = {
 
     // --- teamwork ------------------------------------------------------------------------
     /** score bonus per teammate already shooting an enemy (focus fire) */
-    focusFire: [0, 0, 0, 0, 0, 1, 2, 4, 5, 7],
+    focusFire: [0, 0, 0, 0, 0, 1, 2, 3, 4, 7],
     /** how far the bot goes to help a teammate's fight (0 = doesn't) */
-    assistRange: [0, 0, 0, 19, 28, 32, 36, 40, 44, 48],
+    assistRange: [0, 0, 0, 19, 28, 32, 35, 38, 42, 48],
 } as const;
+
+/** How a bot sizes up the fight it's in, refreshed every decision (see readBattle). */
+interface BattleRead {
+    /** extra distance to keep (negative: get closer) */
+    range: number;
+    /** strafing harder (1 = normal) */
+    strafe: number;
+    /** added to the chance of using cover this decision */
+    cover: number;
+    /** added to how much it wants to chase someone out of sight */
+    chase: number;
+    /** come at a hidden enemy from the side instead of straight along their last position */
+    flank: boolean;
+    /** why, for debugging */
+    why: string[];
+}
+const NO_READ: BattleRead = { range: 0, strafe: 1, cover: 0, chase: 0, flank: false, why: [] };
+
+/** Fight habits (switches, for testing each one against the bots without it). */
+const BATTLE = {
+    preAim: true,
+    lullReload: true,
+    stutter: false,
+    dryFeet: true,
+    noPlantUnderFire: false,
+    weave: true,
+    finishSafe: true,
+    shootRevivers: true,
+    trade: false,
+};
 
 /** Abilities that switch on from a given level. */
 const UNLOCK_LEVEL = {
@@ -2019,6 +2051,10 @@ class OfflineBot {
     /** Lone Survivr: where only one enemy at a time can see us (see pickLoneSpot) */
     loneSpot?: Vec2;
     loneSpotTimer = 0;
+    /** a short stop in the middle of strafing, which throws off anyone leading their shots (until this time) */
+    stutterUntil = -Infinity;
+    /** how this fight looks right now (see readBattle) */
+    battle: BattleRead = NO_READ;
     /** enemies on their feet in view and close enough to matter */
     standing = 0;
     /** fighting with the melee weapon on purpose, guns or not */
@@ -2172,6 +2208,7 @@ class OfflineBot {
         this.pickDuty(dt);
         this.pickLoneSpot(dt);
         this.pickRange();
+        this.readBattle();
         this.pickWeapon();
         this.pickHeal();
         this.pickScope();
@@ -2203,7 +2240,7 @@ class OfflineBot {
         // in a gunfight: keep track of the nearest cover from them, to reload and heal behind
         this.fightCoverTimer -= dt;
         // (rolled each decision: lower levels often just stand there reloading)
-        this.usesCover = Math.random() < sk.coverUse;
+        this.usesCover = Math.random() < sk.coverUse + (sk.coverUse > 0 ? this.battle.cover : 0);
         if (this.target && !this.retreating && this.usesCover && this.hasUsableGun()) {
             const d = v2.distance(p.pos, this.target.pos);
             if (d > 8 && (this.fightCoverTimer <= 0 || !this.fightCover)) {
@@ -2334,6 +2371,8 @@ class OfflineBot {
         const seen = new Set<Player>();
         const sight = this.viewRange();
         const lone = p.role === "last_man";
+        const knockers = new Set<Player>();
+        for (const mate of this.groupmates()) if (mate.downed && mate.downedBy) knockers.add(mate.downedBy);
         const marksman = p.hasPerk("targeting");
         // lieutenants back up the whole team: how many teammates are on each enemy
         const teamFocus = p.role === "lieutenant" || p.role === "captain" ? new Map<Player, number>() : undefined;
@@ -2378,7 +2417,11 @@ class OfflineBot {
             // the Lone Survivr gets health, adrenaline and speed for every kill: knocked players are a free refill
             // (with others still shooting at us, only the ones within a few steps)
             if (other.downed) {
-                if (!lone) score += sk.downedPenalty;
+                // squads: a knocked enemy left alone gets picked up again. With nobody standing in view to shoot at
+                // us meanwhile, finishing them is the best use of the moment
+                if (!lone && BATTLE.finishSafe && this.game.isTeamMode && this.standing === 0 && sk.counterplay > 0) {
+                    score -= 6;
+                } else if (!lone) score += sk.downedPenalty;
                 else if (this.standing === 0) score -= 12;
                 else score += d < 5 ? 0 : sk.downedPenalty;
             }
@@ -2387,6 +2430,12 @@ class OfflineBot {
                 score -= HIGH_VALUE_ROLES.has(other.role) ? 24 : 16;
             }
             if (teamFocus) score -= 3 * Math.min(teamFocus.get(other) ?? 0, 3);
+            if (sk.counterplay > 0 && !other.downed) {
+                // someone picking up a teammate stands still and can't shoot back: the best target there is
+                if (BATTLE.shootRevivers && visible && other.actionType === GameConfig.Action.Revive) score -= 8;
+                // trade: whoever just knocked one of us is out in the open, mid fight
+                if (BATTLE.trade && knockers.has(other)) score -= 6;
+            }
             // counterplay: the most dangerous enemy we can drop quickly goes first
             if (sk.counterplay > 0 && visible && !other.downed) score -= this.threatBonus(other, d, seen);
             if (other === this.target) score -= 5; // target stickiness
@@ -2526,6 +2575,119 @@ class OfflineBot {
             || t.actionType === A.Revive;
         const empty = !!gunDef(t.weapons[t.curWeapIdx].type) && t.weapons[t.curWeapIdx].ammo <= 0;
         this.punish = (busy || empty) && p.health > 45 && this.pressure <= 0 && Math.random() < sk.counterplay;
+    }
+
+    /** Took a real hit in the last moment (planting our feet now just makes us easier to hit). */
+    underFire(): boolean {
+        return BATTLE.noPlantUnderFire && this.comms.time - this.hurtAt < 0.6;
+    }
+
+    /**
+     * Sizes up the fight from what's going on in it, and adjusts how the bot plays it: how many on each side,
+     * health and ammo on both sides, what the enemy is holding and doing, how long they've been out of sight,
+     * and the zone. Skill-scaled: beginners barely change how they play, higher levels adapt fully.
+     */
+    readBattle() {
+        const p = this.player;
+        const sk = this.skill;
+        const t = this.target;
+        const now = this.comms.time;
+        if (!t || t.dead || p.downed) {
+            this.battle = NO_READ;
+            return;
+        }
+        // (how much the level adapts at all: 0 for beginners, 1 for experts)
+        const k = math.clamp(sk.counterplay * 1.3 + sk.adapt * 0.3, 0, 1);
+        const read: BattleRead = { range: 0, strafe: 1, cover: 0, chase: 0, flank: false, why: [] };
+        const why = (s: string) => read.why.push(s);
+        const dist = v2.distance(p.pos, t.pos);
+        const hidden = !this.targetVisible;
+        const unseenFor = now - this.lastSeenAt;
+
+        // numbers: outnumbered, hang back and use cover; outnumbering them, close in
+        if (this.pressure >= 1) {
+            read.range += 5 * this.pressure;
+            read.cover += 0.25;
+            read.chase -= 12;
+            why("outnumbered");
+        } else if (this.pressure <= -2 && !t.downed) {
+            read.range -= 4;
+            read.chase += 8;
+            why("outnumber them");
+        }
+
+        // health: well ahead of them, press; well behind, play safe and patient
+        const lead = p.health - t.health;
+        if (lead > 35 && this.pressure <= 0) {
+            read.range -= 3;
+            read.chase += 6;
+            why("ahead on health");
+        } else if (lead < -35) {
+            read.range += 4;
+            read.cover += 0.15;
+            read.chase -= 10;
+            why("behind on health");
+        }
+
+        // ammo: little left in total, don't go looking for a long fight
+        const gun = gunDef(p.weapons[p.curWeapIdx].type);
+        if (gun) {
+            const inv = p.invManager;
+            const total = p.weapons[p.curWeapIdx].ammo + (inv.isValid(gun.ammo) ? inv.get(gun.ammo) : 0);
+            if (!gun.ammoInfinite && total < gun.maxClip) {
+                read.chase -= 10;
+                read.cover += 0.15;
+                why("low on ammo");
+            }
+        }
+
+        // what they're holding: a shotgun up close beats anything we've got unless ours is one too
+        const theirs = gunDef(t.weapons[t.curWeapIdx].type);
+        const ours = gun;
+        if (theirs && theirs.bulletCount > 1 && !(ours && ours.bulletCount > 1) && dist < 12 && !t.downed) {
+            read.range += 5;
+            why("their shotgun");
+        } else if (ours && ours.bulletCount > 1 && !(theirs && theirs.bulletCount > 1) && !hidden) {
+            read.range -= 2;
+            why("our shotgun");
+        }
+
+        // their aim: looking right at us while we can't shoot back (reloading, healing), move a lot harder
+        const facing = v2.dot(t.dir, v2.normalizeSafe(v2.sub(p.pos, t.pos), t.dir)) > 0.9;
+        const A = GameConfig.Action;
+        const busy = p.actionType === A.Reload || p.actionType === A.ReloadAlt || p.actionType === A.UseItem;
+        if (facing && busy && !hidden) {
+            read.strafe = 1.6;
+            read.cover += 0.3;
+            why("exposed while busy");
+        }
+
+        // out of sight: hurt, let them come to us; healthy and they've been hiding a while, go round the side
+        if (hidden) {
+            if (p.health < 55) {
+                read.chase -= 15;
+                why("hurt, holding");
+            } else if (unseenFor > 3 && this.pressure <= 0 && dist < 40) {
+                read.flank = true;
+                why("flanking a camper");
+            }
+        }
+
+        // the zone: they're outside the next safe zone and we're inside it, so the gas fights them for us
+        const gas = this.game.gas;
+        if (sk.zoneAware && gas.isOutSideSafeZone(t.pos) && !gas.isOutSideSafeZone(p.pos) && !t.downed) {
+            read.chase -= 15;
+            read.range += 3;
+            why("let the zone have them");
+        }
+
+        // scaled by how well this level reads a fight
+        read.range *= k;
+        read.cover *= k;
+        read.chase *= k;
+        read.strafe = 1 + (read.strafe - 1) * k;
+        read.flank = read.flank && Math.random() < k;
+        this.battle = read;
     }
 
     /** Typical aim error in radians (half the level's worst case). */
@@ -2690,6 +2852,16 @@ class OfflineBot {
         if (this.target) {
             // just quickswitched: fire this one before going back (swapping again now wouldn't be free)
             if (this.comms.time - this.quickSwitchedAt < 0.8 && curGun && curWeap.ammo > 0 && curWeap.cooldown <= 0.3) {
+                return;
+            }
+            // a lull in the fight (they're out of sight for a moment): top up now rather than run dry later
+            if (
+                BATTLE.lullReload && curGun && sk.topOffReload && !this.targetVisible && !p.isReloading()
+                && this.comms.time - this.lastSeenAt > 1.2 && curWeap.ammo < curGun.maxClip * 0.5
+                && p.invManager.isValid(curGun.ammo) && p.invManager.get(curGun.ammo) > 0
+                && v2.distance(p.pos, this.target.pos) > 6
+            ) {
+                this.inputs.push(Input.Reload);
                 return;
             }
             // mid fight: if the current gun is empty, either swap to a loaded one or reload
@@ -3964,6 +4136,14 @@ class OfflineBot {
             } else if (!this.targetVisible) {
                 // chase towards where we last saw them, finding a way around walls
                 let goal = this.lastSeenPos ?? this.comms.sightingOf(p.teamId, target)?.pos ?? target.pos;
+                // they've been dug in out of sight for a while: they're watching the way we'd come in, so come round
+                // the side (a spot level with them, off to whichever side we're already on)
+                if (this.battle.flank && v2.distance(goal, p.pos) > 7) {
+                    const to = v2.normalizeSafe(v2.sub(goal, p.pos), dir);
+                    const side = (p.__id % 2 ? 1 : -1) * 8;
+                    const spot = v2.add(goal, v2.mul(v2.perp(to), side));
+                    if (!this.deadly(spot)) goal = spot;
+                }
                 const plan = this.plan;
                 if (
                     plan?.strategy === "hold" && plan.anchor && plan.anchor !== p
@@ -3984,6 +4164,12 @@ class OfflineBot {
                     if (this.lastSeenPos) aim = v2.normalizeSafe(v2.sub(this.lastSeenPos, p.pos), dir);
                 }
                 move = v2.distance(goal, p.pos) > 1.5 ? this.moveTo(goal, dt) : v2.create(0, 0);
+                // gun up where they were last seen, so we're already aimed when they come back out
+                // (aimed along the way we walk otherwise, and every reappearance costs a turn)
+                if (!aim && BATTLE.preAim && this.lastSeenPos && now - this.lastSeenAt < 6 && sk.lead > 0) {
+                    const seen = this.lastSeenPos;
+                    if (v2.distance(seen, p.pos) > 2) aim = v2.normalizeSafe(v2.sub(seen, p.pos), dir);
+                }
                 // support fire: keep the spot they ducked behind under fire so teammates can move up on them
                 if (
                     (p.role === "lieutenant" || p.role === "captain") && usingGun && weapDef.fireMode === "auto"
@@ -4003,6 +4189,8 @@ class OfflineBot {
                 let ideal = isShotgun ? 6 : math.lerp(sk.spacing, 14, weapDef.fireMode === "single" ? 24 : 16);
                 // counterplay: fight where our guns beat theirs, jump them while they can't shoot back
                 if (this.rangeGoal !== undefined) ideal = math.lerp(sk.counterplay, ideal, this.rangeGoal);
+                // the situation: outnumbered, out of ammo, up against a shotgun... (see readBattle)
+                ideal = Math.max(isShotgun ? 3 : 5, ideal + this.battle.range);
                 if (this.punish) ideal = Math.min(ideal, isShotgun ? 4 : 8);
                 // rushing: close in on a hurt enemy while we're clearly in better shape
                 if (sk.rush > 0 && target.health < 50 && p.health > target.health + 25 && this.pressure <= 0) {
@@ -4036,6 +4224,10 @@ class OfflineBot {
                     // (recon keeps going one way long enough to get around them)
                     this.strafeTimer = util.random(0.4, 1.4) * sk.strafePeriod * (recon ? 1.8 : 1);
                     this.strafeSign = -this.strafeSign;
+                    // now and then a dead stop between directions: a shooter leading us aims at empty air
+                    if (BATTLE.stutter && Math.random() < sk.dodge * 0.6) {
+                        this.stutterUntil = now + util.random(0.12, 0.28);
+                    }
                 }
                 let strafe = v2.mul(v2.perp(dir), this.strafeSign * (recon ? Math.max(0.7, sk.strafe * 1.4) : sk.strafe));
                 // squads spread out around a shared target instead of standing in a line
@@ -4058,6 +4250,23 @@ class OfflineBot {
                         }
                     }
                 }
+                if (now < this.stutterUntil) strafe = v2.mul(strafe, 0.1);
+                // strafing into water slows us right down: turn back before we get there (and get out if we're in it)
+                if (BATTLE.dryFeet && sk.spacing > 0 && v2.length(strafe) > 0.2) {
+                    const map = this.game.map;
+                    const ahead = v2.add(p.pos, v2.mul(v2.normalizeSafe(strafe, dir), 3));
+                    if (map.isOnWater(p.pos, p.layer)) {
+                        if (map.isOnWater(ahead, p.layer)) {
+                            this.strafeSign = -this.strafeSign;
+                            strafe = v2.neg(strafe);
+                        }
+                    } else if (map.isOnWater(ahead, p.layer)) {
+                        this.strafeSign = -this.strafeSign;
+                        this.strafeTimer = Math.max(this.strafeTimer, 0.5);
+                        strafe = v2.neg(strafe);
+                    }
+                }
+                if (this.battle.strafe !== 1) strafe = v2.mul(strafe, this.battle.strafe);
                 const approach = dist > ideal + 4 ? 1 : dist < ideal - 4 ? -0.8 : 0;
                 // keep a few steps from teammates: bunched up, one spray or grenade hits everyone
                 if (sk.flanks) {
@@ -4097,12 +4306,14 @@ class OfflineBot {
                             this.tapTimer = weapDef.fireDelay + util.random(0, sk.tapDelay);
                             // skilled bots stand still for the instant of a shot at range, since moving adds spread
                             const atRange = dist > 12 && !isShotgun;
-                            if (this.plantsFeet && atRange && this.dodgeTimer <= 0) move = v2.create(0, 0);
+                            if (this.plantsFeet && atRange && this.dodgeTimer <= 0 && !this.underFire()) move = v2.create(0, 0);
                         }
                     } else {
                         this.shootStart = true;
                         // ...and skilled bots plant for short bursts with automatics at range too
-                        if (this.plantsBurst && dist > 10 && !isShotgun && this.dodgeTimer <= 0) move = v2.create(0, 0);
+                        if (this.plantsBurst && dist > 10 && !isShotgun && this.dodgeTimer <= 0 && !this.underFire()) {
+                            move = v2.create(0, 0);
+                        }
                     }
                 }
             } else {
@@ -4164,6 +4375,11 @@ class OfflineBot {
                     v2.add(v2.add(away, v2.mul(toMate, 0.6)), v2.mul(toZone, outsideZone ? 1.5 : 0.3)),
                     away,
                 );
+                // running in a straight line in the open is an easy shot: weave while they can see us
+                if (BATTLE.weave && this.targetVisible && sk.strafe > 0) {
+                    const weave = Math.sin(now * 3.1 + p.__id) * Math.min(0.8, sk.strafe * 1.2);
+                    move = v2.add(move, v2.mul(v2.perp(move), weave));
+                }
             }
             aim = this.targetVisible ? v2.normalizeSafe(v2.sub(target.pos, p.pos), move) : move;
             // still shoot back if cornered
@@ -6041,6 +6257,7 @@ class OfflineBot {
             chase += a * (10 * this.form + 10 * (ready - 0.5));
             // they ran into the gas (or a strike zone): let it finish them rather than follow
             if (this.deadly(this.lastSeenPos ?? target.pos)) chase -= 35;
+            chase += this.battle.chase;
             consider("chase", chase);
         }
         // the gas: urgent when it's on us, pressing when it's about to close
