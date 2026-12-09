@@ -1954,6 +1954,8 @@ class OfflineBot {
         held: number;
         /** gives up if it can't get the throwable out in time */
         until: number;
+        /** Hyperfragmentation grenadier: cook it out of sight, then step out and let go once the lane is clear */
+        fromCover?: boolean;
     };
     nextThrowAt = 0;
     /** what the bot is doing right now (see chooseIntent) */
@@ -1969,7 +1971,7 @@ class OfflineBot {
     dropStand?: Vec2;
     nextInteractAt = 0;
     /** a one-off shot with a utility gun: flare gun (calls an airdrop) or bugle (speeds up teammates) */
-    specialShot?: { slot: number; until: number };
+    specialShot?: { slot: number; until: number; fired?: boolean };
     /** mouse distance to send while throwing (sets the throw strength) */
     throwLen?: number;
     equipThrowAt = 0;
@@ -2241,7 +2243,8 @@ class OfflineBot {
         this.fightCoverTimer -= dt;
         // (rolled each decision: lower levels often just stand there reloading)
         this.usesCover = Math.random() < sk.coverUse + (sk.coverUse > 0 ? this.battle.cover : 0);
-        if (this.target && !this.retreating && this.usesCover && this.hasUsableGun()) {
+        if (this.throwPlan?.fromCover) this.usesCover = true;
+        if (this.target && !this.retreating && this.usesCover && (this.hasUsableGun() || this.throwPlan?.fromCover)) {
             const d = v2.distance(p.pos, this.target.pos);
             if (d > 8 && (this.fightCoverTimer <= 0 || !this.fightCover)) {
                 this.fightCoverTimer = 1;
@@ -3151,6 +3154,11 @@ class OfflineBot {
                 if (GUN_SLOTS.some((s) => p.weapons[s].type === loot.type) && !dual) return 0;
                 if (!hasGun) return 100;
                 if (!this.skill.smartLoot) return freeSlot || dual ? 55 : 0;
+                // a flare gun calls in an airdrop, the best loot there is: worth a slot until it's fired
+                if (loot.type.startsWith("flare_gun")) {
+                    if (GUN_SLOTS.some((s) => p.weapons[s].type.startsWith("flare_gun"))) return 0;
+                    return freeSlot ? 50 : 0;
+                }
                 // knows its guns: launchers and pea-shooters aren't worth a slot
                 const rating = gunRating(def as GunDef, EXPERT_AIM_ERR);
                 if (freeSlot || dual) {
@@ -3174,6 +3182,11 @@ class OfflineBot {
             case "ammo": {
                 if (!hasRoom(loot.type)) return 0;
                 const guns = GUN_SLOTS.map((s) => gunDef(p.weapons[s].type)).filter((g) => g?.ammo === loot.type);
+                // a flare for an empty flare gun: another airdrop
+                if (loot.type === "flare") {
+                    const empty = GUN_SLOTS.some((s) => p.weapons[s].type.startsWith("flare_gun") && p.weapons[s].ammo <= 0);
+                    return empty && !inv.has("flare") ? 50 : guns.length ? 12 : 3;
+                }
                 if (!guns.length) return 3;
                 // running low on it matters more
                 const have = inv.isValid(loot.type) ? inv.get(loot.type) : 0;
@@ -4128,7 +4141,10 @@ class OfflineBot {
             const reloadingNow = p.actionType === GameConfig.Action.Reload
                 || p.actionType === GameConfig.Action.ReloadAlt;
             const cover = this.fightCover;
-            const wantCover = !!cover && dist > 8 && !outsideZone && this.usesCover
+            const tp = this.throwPlan;
+            // (cooking a Hyperfragmentation grenade: hidden until the last moment, then out to throw it)
+            const peeking = !!tp?.fromCover && tp.held > 0 && tp.held >= tp.cook - 0.5;
+            const wantCover = !!cover && dist > 8 && !outsideZone && this.usesCover && !peeking
                 && (reloadingNow || healing || (!!weapDef && !usingGun));
 
             if (wantCover && cover) {
@@ -5852,12 +5868,22 @@ class OfflineBot {
         if (!mirvs && !frags) return false;
 
         const now = this.comms.time;
+        // Fabricate refills the pack every 10 s: grenades are free, so throw them like bullets.
+        // Hyperfragmentation: every frag is a shrapnel bomb, so cook it fully from cover and drop it on them behind
+        // theirs.
+        const fabricate = grenadier && p.hasPerk("fabricate");
+        const amped = grenadier && p.hasPerk("amped_explosives");
         const known: Array<{ pos: Vec2; vel: Vec2; worth: number }> = [];
         for (const s of this.comms.sightingsFor(p.teamId)) {
             const e = s.enemy;
-            if (e.dead || now - s.time > 2.5 || !util.sameLayer(e.layer, p.layer)) continue;
+            const age = now - s.time;
+            if (e.dead || age > (fabricate || amped ? 4 : 2.5) || !util.sameLayer(e.layer, p.layer)) continue;
             if (v2.distance(s.pos, p.pos) > 38) continue;
-            known.push({ pos: s.pos, vel: e.moveVel, worth: e.downed ? 0.7 : 1 });
+            let worth = e.downed ? 0.7 : 1;
+            // hiding from us behind something: exactly what a shrapnel grenade is for
+            if (amped && !this.lineClear(p.pos, s.pos)) worth *= 1.4;
+            // an old sighting: they've moved on from there, so don't lead it
+            known.push({ pos: s.pos, vel: age > 1 ? v2.create(0, 0) : e.moveVel, worth });
         }
         // a grenadier barely feels its own blasts (Flak Jacket)
         const minDist = grenadier ? 8 : 12;
@@ -5868,7 +5894,7 @@ class OfflineBot {
             // where they're heading, as far as this level reads it
             const at = v2.add(k.pos, v2.mul(k.vel, 1.2 * sk.lead));
             const d = v2.distance(p.pos, at);
-            if (d < minDist || d > 28) continue;
+            if (d < minDist || d > (fabricate ? 32 : 28)) continue;
             if (mates.some((m) => m !== p && !m.dead && v2.distance(m.pos, at) < 9)) continue;
             let worth = 0;
             for (const o of known) if (v2.distance(o.pos, k.pos) < 8) worth += o.worth;
@@ -5880,14 +5906,24 @@ class OfflineBot {
         if (!best) return false;
         const crowd = bestWorth >= 1.6;
         const eager = grenadier ? Math.max(0.2, sk.throwChance * 2.2) : Math.max(0.4, sk.throwChance * 2.5);
-        const chance = Math.min(0.9, eager * (crowd ? 1.8 : grenadier ? 0.7 : 1));
+        let chance = Math.min(0.9, eager * (crowd ? 1.8 : grenadier ? 0.7 : 1));
+        // free grenades: anyone in range is worth one
+        if (fabricate) chance = Math.max(chance, crowd ? 0.95 : 0.8);
+        if (amped) chance = Math.max(chance, crowd ? 0.9 : 0.6);
         if (Math.random() > chance) return false;
         // MIRVs cover more ground: for crowds first
         const nade = mirvs && (crowd || !frags) ? "mirv" : "frag";
         const def = GameObjectDefs.typeToDefSafe(nade) as { fuseTime?: number } | undefined;
         const settle = 1.6 + 0.037 * v2.distance(p.pos, best);
-        this.startThrow(nade, best, Math.max(0, (def?.fuseTime ?? 4) - settle - 0.4) * sk.cookSkill);
-        this.nextThrowAt = now + (grenadier ? util.random(2.5, 4.5) : util.random(4, 6));
+        // (cooked out of sight, it can afford to be cooked right down: it goes off the moment it lands)
+        const cookSkill = amped ? Math.max(sk.cookSkill, 0.95) : sk.cookSkill;
+        this.startThrow(nade, best, Math.max(0, (def?.fuseTime ?? 4) - settle - 0.4) * cookSkill);
+        if (amped && this.throwPlan) {
+            this.throwPlan.fromCover = true;
+            this.throwPlan.until += 1.5; // time to get behind cover and back out
+        }
+        this.nextThrowAt = now
+            + (fabricate ? util.random(0.8, 1.6) : grenadier ? util.random(2.5, 4.5) : util.random(4, 6));
         return true;
     }
 
@@ -5944,7 +5980,10 @@ class OfflineBot {
         this.shoot = true;
         this.shootStart = plan.held === 0;
         plan.held += dt;
-        if (plan.held >= Math.max(plan.cook, GameConfig.player.cookTime + 0.05) && aimed) {
+        // from cover: don't bounce it off our own wall; step out first (up to a safe margin before the fuse)
+        const blocked = plan.fromCover && plan.held < plan.cook + 0.6
+            && !this.lineClear(p.pos, v2.add(p.pos, v2.mul(v2.normalizeSafe(v2.sub(plan.at, p.pos)), 5)));
+        if (plan.held >= Math.max(plan.cook, GameConfig.player.cookTime + 0.05) && aimed && !blocked) {
             // let go: the server throws it on release
             this.shoot = false;
             this.shootStart = false;
@@ -5983,14 +6022,21 @@ class OfflineBot {
         const fighting = !!this.target && this.targetVisible && v2.distance(p.pos, this.target.pos) < 25;
         for (const slot of GUN_SLOTS) {
             const w = p.weapons[slot];
-            if (w.ammo <= 0) continue;
             if (w.type.startsWith("flare_gun")) {
-                // nowhere near a fight and safely inside the zone, where we can actually collect it
-                if (!fighting && now - this.lastThreatAt > 6 && !this.zoneUnsafe(p.pos)) {
-                    this.specialShot = { slot, until: now + 2 };
+                // loaded, or a flare in the bag to load it with
+                const spare = p.invManager.isValid("flare") ? p.invManager.get("flare") : 0;
+                if (w.ammo <= 0 && spare <= 0) continue;
+                // not with someone right on us (it takes a moment to fire, and the gun's no use in a fight), and
+                // somewhere the drop will land where we can go and get it
+                const close = !!this.target && this.targetVisible && v2.distance(p.pos, this.target.pos) < 20;
+                if (!close && !this.zoneUnsafe(p.pos)) {
+                    this.specialShot = { slot, until: now + (w.ammo > 0 ? 2 : 5) };
                     return;
                 }
-            } else if (w.type === "bugle" && p.hasPerk("inspiration")) {
+                continue;
+            }
+            if (w.ammo <= 0) continue;
+            if (w.type === "bugle" && p.hasPerk("inspiration")) {
                 // everyone within 30 gets the speed, and it's ready again every 8 seconds: play it whenever someone
                 // can do something with it (a fight, running from the gas), ourselves included when in trouble
                 let inAction = 0;
@@ -6022,13 +6068,25 @@ class OfflineBot {
         }
         const w = p.weapons[shot.slot];
         if (w.ammo <= 0) {
+            const inv = p.invManager;
+            const def = gunDef(w.type);
+            const spare = def && inv.isValid(def.ammo) ? inv.get(def.ammo) : 0;
+            // an empty flare gun with a flare in the bag: load it first
+            if (!shot.fired && spare > 0) {
+                if (!p.isReloading()) this.inputs.push(Input.Reload);
+                this.shoot = false;
+                this.shootStart = false;
+                return;
+            }
             // fired: let the normal weapon choice take over again
             this.specialShot = undefined;
             this.pickWeapon();
             return;
         }
+        if (p.isReloading()) return;
         this.shoot = true;
         this.shootStart = true;
+        shot.fired = true;
     }
 
     /** Head for an airdrop (falling or on the ground) when it's close enough and not already crowded by teammates. */
@@ -7338,8 +7396,8 @@ export class OfflineBotManager {
         this.comms = shareWith?.comms ?? new SquadComms(game);
     }
 
-    /** Bots get the stronger Lone Survivr perks. */
-    buffedLone = false;
+    /** Bots get the stronger promoted roles ("Buffed Roles" on the home page). */
+    buffedRoles = false;
 
     /** `levelFor` picks each bot's level; without it every bot gets this manager's level. */
     /** names already used by the player's own bots (lowercase), so random bots don't take them too */
@@ -7361,7 +7419,7 @@ export class OfflineBotManager {
         joinMsg.protocol = GameConfig.protocolVersion;
         joinMsg.name = name;
         joinMsg.bot = true;
-        joinMsg.buffedLone = this.buffedLone;
+        joinMsg.buffedRoles = this.buffedRoles;
         joinMsg.isMobile = false;
         joinMsg.loadout = {
             outfit: util.randomItem(LOADOUT_POOL.outfit),

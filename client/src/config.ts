@@ -96,6 +96,8 @@ export const BuildingEditorConfig = {
 
 const defaultConfig = {
     anonPlayerNames: false,
+    /** the dev editor panel (` key) in bot matches */
+    editorInBotMatches: false,
     highResTex: true,
     interpolation: true,
     localRotation: false,
@@ -132,8 +134,8 @@ const defaultConfig = {
     customBots: [] as Array<{ name: string; level: number }>,
     customBotsOn: true,
 
-    /** stronger Lone Survivr perks (for the bots too in offline matches) */
-    buffedLone: false,
+    /** stronger promoted roles (for the bots too in offline matches) */
+    buffedRoles: false,
 
     loadout: loadout.defaultLoadout(),
     perkModeRole: "",
@@ -145,8 +147,9 @@ const defaultConfig = {
 
     version: 1,
 
-    /* STRIP_FROM_PROD_CLIENT:START */
+    // also used by the editor in bot matches, so it's kept in live builds
     debugTools: debugToolsConfig,
+    /* STRIP_FROM_PROD_CLIENT:START */
     debugRenderer: debugRendererConfig,
     /* STRIP_FROM_PROD_CLIENT:END */
 

@@ -127,7 +127,7 @@ self.onmessage = (e: MessageEvent<OfflineToWorker>) => {
                 playerJoined = true;
                 const botsStart = performance.now();
                 // the home page setting counts for the whole match, not just the human
-                if (bots) bots.buffedLone = !!socket.getUserData()?.player?.buffedLone;
+                if (bots) bots.buffedRoles = !!socket.getUserData()?.player?.buffedRoles;
                 // the player's own bots first (named, and at their own level if they picked one), then the rest
                 const matchLevel = () => (balanced ? balancedBotLevel() : botLevel);
                 for (const c of customBots.slice(0, botCount)) {

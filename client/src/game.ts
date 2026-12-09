@@ -13,7 +13,7 @@ import { DebugHUD } from "./debug/debugHUD.ts";
 import { debugLines } from "./debug/debugLines.ts";
 
 /* STRIP_FROM_PROD_CLIENT:START */
-import { Editor } from "./debug/editor.ts";
+import type { Editor } from "./debug/editor.ts";
 /* STRIP_FROM_PROD_CLIENT:END */
 
 import { GameObjectDefs } from "../../shared/defs/register.ts";
@@ -114,7 +114,11 @@ export class Game {
     m_debugZoom!: number;
     m_useDebugZoom!: boolean;
 
-    editor!: Editor;
+    /** created on first use: always in dev builds, in bot matches when the setting is on */
+    editor?: Editor;
+    private editorLoading = false;
+    /** this match runs in the browser against bots */
+    offline = false;
     debugHUD!: DebugHUD;
 
     seq!: number;
@@ -138,9 +142,26 @@ export class Game {
         public onJoin: () => void,
         public onQuit: (err?: GameWsDisconnectReason) => void,
     ) {
-        if (IS_DEV) {
-            this.editor = new Editor(this.m_config);
-        }
+        if (IS_DEV) this.loadEditor();
+    }
+
+    /** The editor can cheat, so outside of dev builds it only works in bot matches, and only if the player turned it on */
+    get editorAllowed() {
+        return IS_DEV || (this.offline && !!this.m_config.get("editorInBotMatches"));
+    }
+
+    /** the editor and its UI library are only downloaded when someone first opens it */
+    private loadEditor(open = false) {
+        if (this.editor || this.editorLoading) return;
+        this.editorLoading = true;
+        import("./debug/editor.ts").then(({ Editor }) => {
+            this.editor = new Editor(this.m_config, IS_DEV);
+            if (open) this.editor.setEnabled(true);
+        }).catch((err) => {
+            console.error("Failed to load the editor:", err);
+        }).finally(() => {
+            this.editorLoading = false;
+        });
     }
 
     tryJoinGame(url: string, joinToken: string, onConnectFail: () => void) {
@@ -153,6 +174,9 @@ export class Game {
 
         this.connecting = true;
         this.connected = false;
+        this.offline = isOfflineUrl(url);
+        // the editor stays shut in matches where it isn't allowed
+        if (!this.editorAllowed && this.editor?.enabled) this.editor.setEnabled(false);
         try {
             this.m_connection = isOfflineUrl(url)
                 ? new WorkerConnection(url, joinToken)
@@ -171,7 +195,7 @@ export class Game {
                 joinMessage.useTouch = device.touch;
                 joinMessage.isMobile = device.mobile || window.mobile!;
                 joinMessage.bot = false;
-                joinMessage.buffedLone = !!this.m_config.get("buffedLone");
+                joinMessage.buffedRoles = !!this.m_config.get("buffedRoles");
                 joinMessage.loadout = this.m_config.get("loadout")!;
                 this.m_sendMessage(net.MsgType.Join, joinMessage, 8192);
             };
@@ -387,11 +411,12 @@ export class Game {
     update(dt: number) {
         this.debugHUD.m_update(dt, this);
 
-        if (IS_DEV) {
+        if (this.editorAllowed) {
             if (this.m_input.keyPressed(Key.Tilde)) {
-                this.editor.setEnabled(!this.editor.enabled);
+                if (this.editor) this.editor.setEnabled(!this.editor.enabled);
+                else this.loadEditor(true);
             }
-            if (this.editor.enabled) {
+            if (this.editor?.enabled) {
                 this.editor.m_update(this.m_input);
             }
         }
@@ -399,11 +424,11 @@ export class Game {
         let debug: DebugRendererOpts;
         if (IS_DEV) {
             debug = this.m_config.get("debugRenderer")!;
-            dt *= this.editor.toolParams.gameSpeedEnabled
-                ? this.editor.toolParams.gameSpeed
-                : 1;
         } else {
             debug = {} as DebugRendererOpts;
+        }
+        if (this.editorAllowed && this.editor?.toolParams.gameSpeedEnabled) {
+            dt *= this.editor.toolParams.gameSpeed;
         }
 
         const smokeParticles = this.m_smokeBarn.m_particles;
@@ -777,7 +802,7 @@ export class Game {
         // Clear cached data
         this.m_ui2Manager.flushInput();
 
-        if (IS_DEV && this.editor.enabled && this.editor.sendMsg) {
+        if (this.editorAllowed && this.editor?.enabled && this.editor.sendMsg) {
             var msg = this.editor.getMsg();
             this.m_sendMessage(net.MsgType.Edit, msg);
             this.editor.postSerialization();
@@ -1286,10 +1311,8 @@ export class Game {
                         channel: "ui",
                     });
                 }
-                if (IS_DEV) {
-                    if (this.editor.enabled) {
-                        this.editor.sendMsg = true;
-                    }
+                if (this.editorAllowed && this.editor?.enabled) {
+                    this.editor.sendMsg = true;
                 }
 
                 SDK.gamePlayStart();
@@ -1326,7 +1349,7 @@ export class Game {
                     this.m_uiManager.setRoleMenuActive(false);
                 }
 
-                if (IS_DEV) {
+                if (this.editor) {
                     this.editor.toolParams.mapSeed = msg.seed;
                     this.editor.pane.refresh();
                 }

@@ -197,7 +197,7 @@ export class PlayerBarn {
             joinMsg.isMobile,
             joinData.quests,
         );
-        player.buffedLone = joinMsg.buffedLone;
+        player.buffedRoles = joinMsg.buffedRoles;
 
         this.activatePlayer(player, group, team);
         player.setLoadout(
@@ -894,6 +894,32 @@ export class Player extends BaseGameObject {
 
     timeInsideGas = 0;
 
+    private commanderCheckTicker = 0;
+
+    /**
+     * "Buffed Roles": a commander (or the captain who took over) gets Indomitable Spirit while their team is
+     * 10 or more players behind the biggest other team, and loses it again once they've caught up a bit.
+     */
+    updateBuffedCommander(dt: number) {
+        if (!this.buffedRoles || !this.game.map.factionMode) return;
+        if ((this.commanderCheckTicker -= dt) > 0) return;
+        this.commanderCheckTicker = 1;
+        const commander = this.role === "leader" || this.role === "captain";
+        const has = this.perks.find((p) => p.type === "lifeline");
+        if (!commander) return;
+        const teams = this.game.playerBarn.teams;
+        const mine = this.team?.livingPlayers.length ?? 0;
+        const best = Math.max(0, ...teams.filter((t) => t !== this.team).map((t) => t.livingPlayers.length));
+        const behind = best - mine;
+        if (!has && behind >= 10) {
+            this.addPerk("lifeline", false, undefined, true);
+            this.setDirty();
+        } else if (has?.isFromRole && behind < 8) {
+            this.removePerk("lifeline");
+            this.setDirty();
+        }
+    }
+
     promoteToRole(role: string) {
         let roleDef = GameObjectDefs.typeToDef(role, "role");
 
@@ -962,7 +988,7 @@ export class Player extends BaseGameObject {
                 newPerks.add(newPerk);
             }
         } else if (roleDef.perks) {
-            const rolePerks = (this.buffedLone && roleDef.buffedPerks) || roleDef.perks;
+            const rolePerks = (this.buffedRoles && roleDef.buffedPerks) || roleDef.perks;
             // the client can only show so many perks in the UI
             // drop the droppable ones that won't fit next to the role's (the old role's perks go away below)
             const kept = this.perks.filter((perk) => !perk.isFromRole);
@@ -1010,11 +1036,12 @@ export class Player extends BaseGameObject {
             const clampedTeamId = ((this.teamId - 1) % 4) + 1; // code used to have % 2 but it broke multifactions so i changed it
 
             // give backpack before heals/ammos
-            if (roleDef.defaultItems.backpack) {
+            const rolePack = (this.buffedRoles && roleDef.buffedBackpack) || roleDef.defaultItems.backpack;
+            if (rolePack) {
                 if (this.backpack) {
                     this.dropBackPackCopy(this.backpack);
                 }
-                this.backpack = roleDef.defaultItems.backpack;
+                this.backpack = rolePack;
             }
 
             // inventory and scope
@@ -1062,7 +1089,8 @@ export class Player extends BaseGameObject {
 
             // weapons
             for (let i = 0; i < roleDef.defaultItems.weapons.length; i++) {
-                const weaponOrWeaponFunc = roleDef.defaultItems.weapons[i];
+                const weaponOrWeaponFunc = (this.buffedRoles && roleDef.buffedWeapons?.[i])
+                    || roleDef.defaultItems.weapons[i];
                 const trueWeapon = weaponOrWeaponFunc instanceof Function
                     ? weaponOrWeaponFunc(clampedTeamId)
                     : weaponOrWeaponFunc;
@@ -1321,7 +1349,7 @@ export class Player extends BaseGameObject {
     name: string;
     isMobile: boolean;
     /** picked the stronger Lone Survivr on the home page */
-    buffedLone = false;
+    buffedRoles = false;
 
     bot: boolean;
 
@@ -1498,6 +1526,8 @@ export class Player extends BaseGameObject {
                 this.playerStatusDirty = true;
             }
         }
+
+        this.updateBuffedCommander(dt);
 
         if (this.role === "leader" && !this.hasFiredFlare && this.flareTimer > 0) {
             this.flareTimer -= dt;

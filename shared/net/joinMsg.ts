@@ -8,7 +8,7 @@ export class JoinMsg implements AbstractMsg {
     isMobile = false;
     bot = false;
     /** home page setting: get the stronger Lone Survivr perks when promoted */
-    buffedLone = false;
+    buffedRoles = false;
     loadout = {
         outfit: "",
         melee: "",
@@ -27,7 +27,7 @@ export class JoinMsg implements AbstractMsg {
         s.writeBoolean(this.useTouch);
         s.writeBoolean(this.isMobile);
         s.writeBoolean(this.bot);
-        s.writeBoolean(this.buffedLone);
+        s.writeBoolean(this.buffedRoles);
 
         s.writeGameType(this.loadout.outfit);
         s.writeGameType(this.loadout.melee);
@@ -47,7 +47,7 @@ export class JoinMsg implements AbstractMsg {
         this.useTouch = s.readBoolean();
         this.isMobile = s.readBoolean();
         this.bot = s.readBoolean();
-        this.buffedLone = s.readBoolean();
+        this.buffedRoles = s.readBoolean();
 
         this.loadout.outfit = s.readGameType();
         this.loadout.melee = s.readGameType();

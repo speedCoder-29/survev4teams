@@ -3969,6 +3969,146 @@ a:active {
     width: 100%;
 }
 
+/* "Updates" / "GitHub" switch at the top of the news panel */
+.news-tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.news-tab {
+    flex: 1;
+    padding: 4px 0;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #cccccc;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.news-tab:hover {
+    background: rgba(255, 255, 255, 0.2);
+    color: #ffffff;
+}
+
+.news-tab.news-tab-selected {
+    background: rgba(255, 215, 0, 0.25);
+    color: gold;
+}
+
+#news-github {
+    display: none;
+}
+
+.github-day {
+    margin-top: 10px;
+}
+
+.github-commit {
+    margin-top: 6px;
+    padding-left: 8px;
+    border-left: 2px solid rgba(255, 215, 0, 0.5);
+}
+
+.github-commit-title {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.github-commit-meta {
+    display: block;
+    font-size: 12px;
+    color: grey;
+}
+
+.github-commit-meta a, #news-github-all {
+    color: #7cb9ff;
+}
+
+#news-github-all {
+    display: block;
+    margin-top: 12px;
+    font-size: 14px;
+    text-align: center;
+}
+
+/* phones use smaller news text */
+@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+    (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
+    .news-tabs {
+        margin-bottom: 6px;
+    }
+
+    .news-tab {
+        font-size: 11px;
+    }
+
+    .github-commit-title {
+        font-size: 11px;
+        line-height: 15px;
+    }
+
+    .github-commit-meta, .github-commit-meta a, #news-github-all {
+        font-size: 9px;
+    }
+}
+
+/* wider main menu on bigger screens (phones and small laptops keep the layout above) */
+@media (min-width: 1281px) {
+    #ad-block-left {
+        --width: 340px;
+    }
+
+    #social-share-block {
+        width: 340px;
+    }
+
+    #start-menu {
+        width: 380px;
+    }
+
+    #right-column, #pass-wrapper, #news-wrapper {
+        width: 420px;
+    }
+
+    #news-block, #pass-wrapper .pass-column {
+        width: 390px;
+    }
+
+    /* the XP bar reaches over to the unlock picture, so it grows with the panel */
+    #pass-wrapper #pass-progress-bar {
+        width: 184px;
+    }
+}
+
+@media (min-width: 1700px) and (min-height: 833px) {
+    #ad-block-left {
+        --width: 400px;
+    }
+
+    #social-share-block {
+        width: 400px;
+    }
+
+    #start-menu {
+        width: 440px;
+    }
+
+    #right-column, #pass-wrapper, #news-wrapper {
+        width: 490px;
+    }
+
+    #news-block, #pass-wrapper .pass-column {
+        width: 460px;
+    }
+
+    #pass-wrapper #pass-progress-bar {
+        width: 254px;
+    }
+}
+
 #btn-changelog {
     display: inline-block;
     width: 100%;
@@ -7391,7 +7531,7 @@ input [type="image"]:focus {
 }
 
 /* Play vs Bots menu */
-#buffed-lone-option {
+#buffed-roles-option {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -7402,7 +7542,7 @@ input [type="image"]:focus {
     cursor: pointer;
 }
 
-#buffed-lone-checkbox {
+#buffed-roles-checkbox {
     width: 16px;
     height: 16px;
     margin: 0;
@@ -7664,7 +7804,7 @@ input [type="image"]:focus {
         display: none;
     }
 
-    #buffed-lone-option,
+    #buffed-roles-option,
     #bot-match-options .bot-match-title,
     #bot-match-options .bot-match-row {
         font-size: 13px;

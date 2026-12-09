@@ -1192,11 +1192,11 @@
                                     >Play Squad</a>
                                 </div>
                                 <label
-                                    id="buffed-lone-option"
-                                    title="Become Lone Survivr with all 7 perks instead of 4. In bot matches this counts for the bots too."
+                                    id="buffed-roles-option"
+                                    title="Stronger promoted roles. Lone Survivr: all 7 perks. Commander: dual flare gun, plus Indomitable Spirit while the team is 10+ players behind. Lieutenant: level 4 pack, Hollow-Points (rarely AP Rounds). Marksman: One in the Chamber or High-Velocity Rounds. Recon: One With Nature, dual P30L instead of dual G18C. Grenadier: Fabricate or Hyperfragmentation. Medic: level 4 pack, Combat Medic. Bugler: Endless Ammo. In bot matches this counts for the bots too."
                                 >
-                                    <input type="checkbox" id="buffed-lone-checkbox" />
-                                    <span>Buffed Lone Survivr</span>
+                                    <input type="checkbox" id="buffed-roles-checkbox" />
+                                    <span>Buffed Roles</span>
                                 </label>
                                 <div id="bot-match-options" title="Play against bots, runs entirely in your browser">
                                     <div class="bot-match-title">Play vs Bots</div>
@@ -1608,6 +1608,15 @@
                             <div id="news-wrapper">
                                 <div class="right-column-toggle pass-toggle"></div>
                                 <div id="news-block" class="menu-block">
+                                    <div class="news-tabs">
+                                        <a class="news-tab news-tab-selected" data-tab="updates">Updates</a>
+                                        <a class="news-tab" data-tab="github">GitHub</a>
+                                    </div>
+                                    <div id="news-github">
+                                        <h3 class="news-header">Latest Pushes</h3>
+                                        <div id="news-github-list"></div>
+                                        <a id="news-github-all" target="_blank" rel="noopener">See all on GitHub</a>
+                                    </div>
                                     <div id="news">
                                         <h3 class="news-header">What's New!</h3>
                                         <div id="news-current" data-date="2026-12-01">
@@ -2119,6 +2128,11 @@
                                 data-l10n="index-anon-player-names"
                             >
                                 Anonymize player names
+                            </p>
+                        </div>
+                        <div class="modal-settings-item hide-on-mobile">
+                            <input id="editorInBotMatches" type="checkbox"><p class="modal-settings-checkbox-text">
+                                Editor in bot matches (press ` to open)
                             </p>
                         </div>
                         <div class="modal-settings-item slider-container main-volume-slider">

@@ -16,7 +16,8 @@ Config.rateLimitsEnabled = false;
 Config.captchaEnabled = false;
 Config.cachingEnabled = false;
 Config.debug.allowBots = true;
-Config.debug.allowEditMsg = false;
+// bot matches run only in the player's browser, so they may use the editor (if the setting is on)
+Config.debug.allowEditMsg = true;
 Config.debug.allowMockAccount = false;
 Config.logging = {
     logDate: false,

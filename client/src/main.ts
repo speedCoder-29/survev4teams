@@ -42,6 +42,7 @@ import { MenuModal } from "./ui/menuModal.ts";
 import { LoadoutDisplay } from "./ui/opponentDisplay.ts";
 import { Pass } from "./ui/pass.ts";
 import { ProfileUi } from "./ui/profileUi.ts";
+import { initGithubChangelog } from "./ui/githubChangelog.ts";
 import { TeamMenu } from "./ui/teamMenu.ts";
 import { loadStaticDomImages } from "./ui/ui2.ts";
 
@@ -195,10 +196,10 @@ export class Application {
             });
             this.initBotMatchMenu();
             this.initCustomBotsMenu();
-            const buffedLone = $<HTMLInputElement>("#buffed-lone-checkbox");
-            buffedLone.prop("checked", !!this.config.get("buffedLone"));
-            buffedLone.on("change", () => {
-                this.config.set("buffedLone", buffedLone.prop("checked"));
+            const buffedRoles = $<HTMLInputElement>("#buffed-roles-checkbox");
+            buffedRoles.prop("checked", !!this.config.get("buffedRoles"));
+            buffedRoles.on("change", () => {
+                this.config.set("buffedRoles", buffedRoles.prop("checked"));
             });
             this.playOfflineBtn.on("click", () => {
                 if (this.quickPlayPendingModeIdx !== -1) return;
@@ -323,6 +324,7 @@ export class Application {
                 }
                 this.newsDisplayed = !this.newsDisplayed;
             });
+            initGithubChangelog();
             const lastSeenNewsTime = this.config.get("lastNewsTimestamp")!;
             if (currentNewsTime > lastSeenNewsTime) {
                 $(".news-toggle").find(".account-alert").css("display", "block");

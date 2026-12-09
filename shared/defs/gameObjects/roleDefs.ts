@@ -57,8 +57,10 @@ export interface RoleDef {
     };
     defaultItems?: DefaultItems;
     perks?: (string | (() => string))[];
-    /** given instead of `perks` to players who turned on "Buffed Lone Survivr" on the home page */
-    buffedPerks?: string[];
+    // "Buffed Roles" on the home page: these replace the normal perks / backpack / weapons (by slot)
+    buffedPerks?: (string | (() => string))[];
+    buffedBackpack?: string;
+    buffedWeapons?: Partial<Record<number, BasicRoleWeapon>>;
     mapIndicator?: MapIndicatorDef;
     visorImg?: {
         baseSprite: string;
@@ -124,6 +126,8 @@ export const RoleDefs: Record<string, RoleDef> = {
             dead: "skull-leader.img",
         },
         perks: ["leadership"],
+        // (plus Indomitable Spirit while the team is losing badly, see Player.updateBuffedCommander)
+        buffedWeapons: { 1: { type: "flare_gun_dual", ammo: 2 } },
         defaultItems: createDefaultItems({
             weapons: [
                 (teamcolor: FactionTeam) =>
@@ -209,6 +213,15 @@ export const RoleDefs: Record<string, RoleDef> = {
         killFeed: { assign: true },
         sound: { assign: "lt_assigned_01" },
         perks: ["firepower"],
+        buffedPerks: [
+            "firepower",
+            () =>
+                util.weightedRandom([
+                    { type: "bonus_assault", weight: 0.85 },
+                    { type: "ap_rounds", weight: 0.15 },
+                ]).type,
+        ],
+        buffedBackpack: "backpack04",
         defaultItems: createDefaultItems({
             weapons: [
                 { type: "", ammo: 0 },
@@ -246,6 +259,8 @@ export const RoleDefs: Record<string, RoleDef> = {
             dead: "skull-medic.img",
         },
         perks: ["aoe_heal", "self_revive"],
+        buffedPerks: ["aoe_heal", "self_revive", "field_medic"],
+        buffedBackpack: "backpack04",
         defaultItems: createDefaultItems({
             weapons: [
                 { type: "", ammo: 0 },
@@ -272,6 +287,14 @@ export const RoleDefs: Record<string, RoleDef> = {
         killFeed: { assign: true },
         sound: { assign: "marksman_assigned_01" },
         perks: ["targeting"],
+        buffedPerks: [
+            "targeting",
+            () =>
+                util.weightedRandom([
+                    { type: "chambered", weight: 1 },
+                    { type: "high_velocity", weight: 1 },
+                ]).type,
+        ],
         defaultItems: createDefaultItems({
             weapons: [
                 { type: "", ammo: 0 },
@@ -315,6 +338,8 @@ export const RoleDefs: Record<string, RoleDef> = {
         killFeed: { assign: true },
         sound: { assign: "recon_assigned_01" },
         perks: ["small_arms"],
+        buffedPerks: ["small_arms", "tree_climbing"],
+        buffedWeapons: { 1: { type: "p30l_dual", ammo: 30, fillInv: true } },
         defaultItems: createDefaultItems({
             weapons: [
                 { type: "", ammo: 0 },
@@ -338,6 +363,14 @@ export const RoleDefs: Record<string, RoleDef> = {
         killFeed: { assign: true },
         sound: { assign: "grenadier_assigned_01" },
         perks: ["flak_jacket"],
+        buffedPerks: [
+            "flak_jacket",
+            () =>
+                util.weightedRandom([
+                    { type: "fabricate", weight: 1 },
+                    { type: "amped_explosives", weight: 1 },
+                ]).type,
+        ],
         defaultItems: createDefaultItems({
             weapons: [
                 { type: "", ammo: 0 },
@@ -362,6 +395,7 @@ export const RoleDefs: Record<string, RoleDef> = {
         killFeed: { assign: true },
         sound: { assign: "bugler_assigned_01" },
         perks: ["inspiration", "final_bugle"],
+        buffedPerks: ["inspiration", "final_bugle", "endless_ammo"],
         defaultItems: createDefaultItems({
             weapons: [
                 { type: "", ammo: 0 },
