@@ -7125,8 +7125,11 @@ export class OfflineBotManager {
     buffedLone = false;
 
     /** `levelFor` picks each bot's level; without it every bot gets this manager's level. */
+    /** names already used by the player's own bots (lowercase), so random bots don't take them too */
+    takenNames = new Set<string>();
+
     addBots(count: number, levelFor?: () => number) {
-        const names = [...BOT_NAMES];
+        const names = BOT_NAMES.filter((n) => !this.takenNames.has(n.toLowerCase()));
         util.shuffleArray(names);
         for (let i = 0; i < count; i++) {
             if (!this.game.canJoin) break;

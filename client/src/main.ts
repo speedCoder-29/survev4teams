@@ -29,7 +29,7 @@ import {
     LAG_WARNING_BOTS,
     maxBotsFor,
 } from "./offline/offlineModes.ts";
-import { makeOfflineUrl } from "./offline/workerConnection.ts";
+import { type CustomBot, cleanCustomBots, makeOfflineUrl } from "./offline/workerConnection.ts";
 import { PingTest } from "./pingTest.ts";
 import { proxy } from "./proxy.ts";
 import { ResourceManager } from "./resources.ts";
@@ -194,6 +194,7 @@ export class Application {
                 });
             });
             this.initBotMatchMenu();
+            this.initCustomBotsMenu();
             const buffedLone = $<HTMLInputElement>("#buffed-lone-checkbox");
             buffedLone.prop("checked", !!this.config.get("buffedLone"));
             buffedLone.on("change", () => {
@@ -782,7 +783,7 @@ export class Application {
 
     launchOfflineGame(teamMode: number, mapName: string, botCount = 0) {
         this.joinGame({
-            urls: [makeOfflineUrl(teamMode, mapName, botCount, this.config.get("botLevel")!)],
+            urls: [makeOfflineUrl(teamMode, mapName, botCount, this.config.get("botLevel")!, this.customBots())],
             joinToken: `offline-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         });
     }
@@ -790,7 +791,141 @@ export class Application {
     /** Bot count picked in the bot menu, clamped to what the mode can hold (0 = mode default). */
     getBotCount(mapName: string, teamMode: number) {
         const picked = this.config.get("botCount")!;
-        return Math.min(picked > 0 ? picked : defaultBotsFor(mapName, teamMode), maxBotsFor(mapName));
+        // (never fewer than the player's own bots, so they all get in)
+        const count = Math.max(picked > 0 ? picked : defaultBotsFor(mapName, teamMode), this.customBots().length);
+        return Math.min(count, maxBotsFor(mapName));
+    }
+
+    /** The player's own named bots, if they're switched on. */
+    customBots(): CustomBot[] {
+        return this.config.get("customBotsOn") ? cleanCustomBots(this.config.get("customBots")) : [];
+    }
+
+    /** The "Custom Bots" window: the player's own bot names, each with its own level. */
+    initCustomBotsMenu() {
+        const modal = new MenuModal($("#modal-custom-bots"));
+        const list = $("#custom-bots-list");
+        const nameInput = $<HTMLInputElement>("#custom-bot-name");
+        const levelSelect = $<HTMLSelectElement>("#custom-bot-level");
+        const error = $("#custom-bots-error");
+        const onToggle = $<HTMLInputElement>("#custom-bots-on");
+        const maxBots = 400;
+
+        const LEVEL_NAMES: Record<number, string> = { 1: "Beginner", 3: "Casual", 5: "Average", 7: "Skilled", 9: "Expert", 10: "Hardest" };
+        const levelOptions = (select: JQuery<HTMLSelectElement>, value: number) => {
+            select.empty();
+            select.append($("<option>").val("0").text("Match level"));
+            for (let l = 1; l <= 10; l++) {
+                select.append($("<option>").val(`${l}`).text(LEVEL_NAMES[l] ? `${l} - ${LEVEL_NAMES[l]}` : `${l}`));
+            }
+            select.val(`${value}`);
+        };
+
+        const saved = () => cleanCustomBots(this.config.get("customBots"));
+        const save = (bots: CustomBot[]) => {
+            this.config.set("customBots", bots);
+            render();
+        };
+
+        const summary = () => {
+            const bots = saved();
+            const on = !!this.config.get("customBotsOn");
+            $("#custom-bots-count").text(bots.length ? `(${on ? bots.length : "off"})` : "");
+            $("#custom-bots-total").text(
+                bots.length ? `${bots.length} bot${bots.length === 1 ? "" : "s"}${on ? "" : " (switched off)"}` : "",
+            );
+            $("#custom-bots-empty").css("display", bots.length ? "none" : "block");
+            // the bot count slider never goes below the custom bots, so it reflects the change
+            $("#bot-mode-select").trigger("change");
+        };
+
+        const render = () => {
+            const bots = saved();
+            list.empty();
+            bots.forEach((bot, i) => {
+                const row = $("<div>").addClass("custom-bot-row");
+                const name = $<HTMLInputElement>("<input>")
+                    .attr({ type: "text", maxLength: net.Constants.PlayerNameMaxLen, spellcheck: "false" })
+                    .val(bot.name);
+                name.on("change", () => {
+                    const next = saved();
+                    const value = String(name.val()).trim();
+                    const clash = next.some((b, j) => j !== i && b.name.toLowerCase() === value.toLowerCase());
+                    if (!value || clash) {
+                        error.text(!value ? "A bot needs a name." : `There's already a bot called "${value}".`);
+                        name.val(next[i].name);
+                        return;
+                    }
+                    error.text("");
+                    next[i].name = value;
+                    save(next);
+                });
+                const level = $<HTMLSelectElement>("<select>");
+                levelOptions(level, bot.level);
+                level.on("change", () => {
+                    const next = saved();
+                    next[i].level = Number(level.val());
+                    save(next);
+                });
+                const remove = $("<button>").addClass("custom-bot-remove").attr("title", "Remove").text("\u2715");
+                remove.on("click", () => {
+                    const next = saved();
+                    next.splice(i, 1);
+                    save(next);
+                });
+                row.append(name, level, remove);
+                list.append(row);
+            });
+            summary();
+        };
+
+        const add = () => {
+            const bots = saved();
+            const level = Number(levelSelect.val()) || 0;
+            const names = String(nameInput.val()).split(",").map((n) => n.trim()).filter(Boolean);
+            if (!names.length) {
+                error.text("Type a name first.");
+                return;
+            }
+            const skipped: string[] = [];
+            for (const raw of names) {
+                const name = raw.slice(0, net.Constants.PlayerNameMaxLen);
+                if (bots.length >= maxBots) {
+                    skipped.push(name);
+                } else if (bots.some((b) => b.name.toLowerCase() === name.toLowerCase())) {
+                    skipped.push(name);
+                } else {
+                    bots.push({ name, level });
+                }
+            }
+            error.text(skipped.length ? `Skipped (already there or list full): ${skipped.join(", ")}` : "");
+            nameInput.val("");
+            save(bots);
+            list.scrollTop(list.prop("scrollHeight"));
+            nameInput.trigger("focus");
+        };
+
+        // typing a name mustn't set off menu hotkeys
+        list.on("keydown", "input", (e) => e.stopPropagation());
+        levelOptions(levelSelect, 0);
+        onToggle.prop("checked", !!this.config.get("customBotsOn"));
+        onToggle.on("change", () => {
+            this.config.set("customBotsOn", onToggle.prop("checked"));
+            summary();
+        });
+        $("#btn-custom-bot-add").on("click", add);
+        nameInput.on("keydown", (e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") add();
+        });
+        $("#btn-custom-bots-clear").on("click", () => {
+            if (saved().length && window.confirm("Remove all your custom bots?")) save([]);
+        });
+        $("#btn-custom-bots").on("click", () => {
+            error.text("");
+            modal.show();
+        });
+        render();
     }
 
     /** Sets up the "Play vs Bots" menu: mode select, bot count and bot level sliders. */

@@ -10,7 +10,7 @@ import type { TeamMode } from "../../../shared/gameConfig.ts";
 import type { GameWsDisconnectReason } from "../../../shared/types/api.ts";
 import { balancedBotLevel, OfflineBotManager } from "./offlineBots.ts";
 import { BALANCED_BOT_LEVEL } from "./offlineModes.ts";
-import type { OfflineFromWorker, OfflineToWorker } from "./workerConnection.ts";
+import type { CustomBot, OfflineFromWorker, OfflineToWorker } from "./workerConnection.ts";
 
 function post(msg: OfflineFromWorker, transfer: Transferable[] = []) {
     (self as unknown as Worker).postMessage(msg, transfer);
@@ -45,6 +45,8 @@ let game: Game | undefined;
 let bots: OfflineBotManager | undefined;
 let botCount = 0;
 let balanced = false;
+let customBots: CustomBot[] = [];
+let botLevel = 5;
 let playerJoined = false;
 const socket = new WorkerSocket();
 const intervals: ReturnType<typeof setInterval>[] = [];
@@ -77,6 +79,8 @@ self.onmessage = (e: MessageEvent<OfflineToWorker>) => {
                 }ms`,
             );
             botCount = msg.botCount;
+            customBots = msg.customBots ?? [];
+            botLevel = msg.botLevel;
             // offline matches add their own bots; the multiplayer lobby filler stays off
             game.botFiller = undefined;
             balanced = msg.botLevel === BALANCED_BOT_LEVEL;
@@ -124,7 +128,14 @@ self.onmessage = (e: MessageEvent<OfflineToWorker>) => {
                 const botsStart = performance.now();
                 // the home page setting counts for the whole match, not just the human
                 if (bots) bots.buffedLone = !!socket.getUserData()?.player?.buffedLone;
-                bots?.addBots(botCount, balanced ? balancedBotLevel : undefined);
+                // the player's own bots first (named, and at their own level if they picked one), then the rest
+                const matchLevel = () => (balanced ? balancedBotLevel() : botLevel);
+                for (const c of customBots.slice(0, botCount)) {
+                    if (!game?.canJoin) break;
+                    bots?.addBot(c.name, c.level || matchLevel());
+                }
+                if (bots) bots.takenNames = new Set(customBots.map((c) => c.name.toLowerCase()));
+                bots?.addBots(Math.max(0, botCount - customBots.length), balanced ? balancedBotLevel : undefined);
                 console.log(
                     `[offline] added ${bots?.bots.length} bots in ${Math.round(performance.now() - botsStart)}ms`,
                 );

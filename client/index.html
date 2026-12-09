@@ -1218,6 +1218,11 @@
                                         <span id="bot-level-value" class="bot-match-value"></span>
                                     </label>
                                     <a
+                                        class="btn-darken menu-option"
+                                        id="btn-custom-bots"
+                                        title="Name your own bots and pick each one's level"
+                                    >Custom Bots <span id="custom-bots-count"></span></a>
+                                    <a
                                         class="btn-green btn-darken menu-option"
                                         id="btn-start-offline"
                                         style="width: 100%"
@@ -2179,6 +2184,47 @@
                             -->
                             <a href="attribution.txt" target="_blank">attributions</a>
                         </div>
+                    </div>
+                </div>
+            </div>
+            <div id="modal-custom-bots" class="modal">
+                <div class="modal-content modal-close">
+                    <div class="modal-header">
+                        <span class="close close-corner"></span>
+                        <h2>Custom Bots</h2>
+                    </div>
+                    <div class="modal-body">
+                        <div class="custom-bots-help">
+                            Name your own bots and pick a level for each one. They join every bot match first and
+                            random bots fill the rest.
+                        </div>
+                        <label class="custom-bots-toggle">
+                            <input type="checkbox" id="custom-bots-on" />
+                            <span>Use my bots in bot matches</span>
+                        </label>
+                        <div class="custom-bots-add">
+                            <input
+                                type="text"
+                                id="custom-bot-name"
+                                autocomplete="off"
+                                spellcheck="false"
+                                placeholder="Name (or several: Ann, Bob, Cat)"
+                            />
+                            <select id="custom-bot-level" title="Level for the bots you add"></select>
+                            <a class="btn-green btn-darken" id="btn-custom-bot-add">Add</a>
+                        </div>
+                        <div id="custom-bots-error" class="custom-bots-error"></div>
+                        <div class="custom-bots-head">
+                            <span>Name</span>
+                            <span>Level</span>
+                        </div>
+                        <div id="custom-bots-list"></div>
+                        <div id="custom-bots-empty">No bots yet. Add a name above.</div>
+                    </div>
+                    <div class="modal-footer modal-footer-round custom-bots-footer">
+                        <span id="custom-bots-total"></span>
+                        <a id="btn-custom-bots-clear">Clear all</a>
+                        <a class="close" id="btn-custom-bots-done">Done</a>
                     </div>
                 </div>
             </div>

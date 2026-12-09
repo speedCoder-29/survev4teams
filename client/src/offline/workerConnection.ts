@@ -5,7 +5,15 @@ import { Connection, ConnectionState } from "../../../shared/net/connection.ts";
 import { BALANCED_BOT_LEVEL, defaultBotsFor, maxBotsFor } from "./offlineModes.ts";
 
 export type OfflineToWorker =
-    | { type: "create"; teamMode: number; mapName: string; botCount: number; botLevel: number; joinToken: string }
+    | {
+        type: "create";
+        teamMode: number;
+        mapName: string;
+        botCount: number;
+        botLevel: number;
+        customBots: CustomBot[];
+        joinToken: string;
+    }
     | { type: "data"; data: ArrayBuffer }
     | { type: "close" };
 
@@ -16,10 +24,38 @@ export type OfflineFromWorker =
 
 export const OFFLINE_URL_PREFIX = "offline://";
 
+/** A bot the player named (and maybe picked a level for: 0 = the match's level) on the home page. */
+export interface CustomBot {
+    name: string;
+    level: number;
+}
+
+/** Cleans up a custom bot list from the URL or saved settings: real names, sensible levels, no repeats. */
+export function cleanCustomBots(list: unknown): CustomBot[] {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set<string>();
+    const out: CustomBot[] = [];
+    for (const b of list) {
+        const name = String(b?.name ?? "").trim().slice(0, 16);
+        if (!name || seen.has(name.toLowerCase())) continue;
+        seen.add(name.toLowerCase());
+        const level = Math.round(Number(b?.level) || 0);
+        out.push({ name, level: level >= 1 && level <= 10 ? level : 0 });
+    }
+    return out;
+}
+
 /** Builds the pseudo game URL that makes Game.tryJoinGame start an offline match. */
-export function makeOfflineUrl(teamMode: number, mapName = "main", botCount = 0, botLevel = 5) {
+export function makeOfflineUrl(
+    teamMode: number,
+    mapName = "main",
+    botCount = 0,
+    botLevel = 5,
+    customBots: CustomBot[] = [],
+) {
     const params = new URLSearchParams({ teamMode: `${teamMode}`, map: mapName, level: `${botLevel}` });
     if (botCount > 0) params.set("bots", `${botCount}`);
+    if (customBots.length) params.set("custom", JSON.stringify(customBots));
     return `${OFFLINE_URL_PREFIX}game?${params.toString()}`;
 }
 
@@ -48,6 +84,12 @@ export class WorkerConnection extends Connection {
         const requested = Number(params.get("bots")) || defaultBotsFor(mapName, teamMode);
         const botCount = Math.min(Math.max(1, Math.floor(requested)), maxBotsFor(mapName));
         const botLevel = Math.min(Math.max(1, Math.round(Number(params.get("level")) || 5)), BALANCED_BOT_LEVEL);
+        let customBots: CustomBot[] = [];
+        try {
+            customBots = cleanCustomBots(JSON.parse(params.get("custom") ?? "[]")).slice(0, botCount);
+        } catch {
+            customBots = [];
+        }
 
         this.worker = new Worker(new URL("./offlineWorker.ts", import.meta.url), {
             type: "module",
@@ -75,7 +117,7 @@ export class WorkerConnection extends Connection {
             this.finish(1011, "server_crashed");
         };
 
-        this.post({ type: "create", teamMode, mapName, botCount, botLevel, joinToken });
+        this.post({ type: "create", teamMode, mapName, botCount, botLevel, customBots, joinToken });
     }
 
     private post(msg: OfflineToWorker, transfer: Transferable[] = []) {

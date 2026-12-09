@@ -128,6 +128,9 @@ const defaultConfig = {
     /** 0 = default for the mode */
     botCount: 0,
     botLevel: 5,
+    /** bots with names (and levels) the player picked; level 0 = whatever the level slider says */
+    customBots: [] as Array<{ name: string; level: number }>,
+    customBotsOn: true,
 
     /** stronger Lone Survivr perks (for the bots too in offline matches) */
     buffedLone: false,
