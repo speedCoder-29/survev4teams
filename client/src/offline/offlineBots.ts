@@ -19,6 +19,7 @@ import type { BulletDef } from "../../../shared/defs/gameObjects/bulletDefs.ts";
 import type { GunDef } from "../../../shared/defs/gameObjects/gunDefs.ts";
 import type { MeleeDef } from "../../../shared/defs/gameObjects/meleeDefs.ts";
 import type { ObstacleDef } from "../../../shared/defs/mapObjects/obstacles/obstacleDefs.ts";
+import { WeaponTypeToDefs } from "../../../shared/defs/gameObjectDefs.ts";
 import { Puzzles } from "../../../shared/defs/puzzles.ts";
 import { GameObjectDefs, MapObjectDefs } from "../../../shared/defs/register.ts";
 import { GameConfig, GasMode } from "../../../shared/gameConfig.ts";
@@ -615,6 +616,22 @@ export function gunRating(def: GunDef, aimErr = 0.1): number {
     let sum = 0;
     for (const [d, w] of FIGHT_RANGES) sum += w * gunDps(def, d, aimErr);
     return sum;
+}
+
+/**
+ * Potato mode (the weapon that lands a kill turns into a random one of its kind): the overall rating a gun needs
+ * to be worth keeping rather than trading in on the next kill. The top third of the guns a swap can give.
+ */
+let potatoKeep: number | undefined;
+function potatoKeepRating(): number {
+    if (potatoKeep === undefined) {
+        const ratings = Object.entries(WeaponTypeToDefs.gun as Record<string, GunDef>)
+            .filter(([type, def]) => !def.noPotatoSwap && !isUtilityGun(type))
+            .map(([, def]) => gunRating(def))
+            .sort((a, b) => a - b);
+        potatoKeep = ratings[Math.floor(ratings.length * 0.67)] ?? Infinity;
+    }
+    return potatoKeep;
 }
 
 /**
@@ -2140,6 +2157,9 @@ class OfflineBot {
     planSlop = v2.create(0, 0);
     /** planner: how far off our read of each enemy squad's strength is (lower strategy: further), by group */
     misreads = new Map<number, number>();
+    /** potato mode: the enemy we last decided about, and whether we're playing the kill swap smartly on them */
+    potatoFor?: Player;
+    potatoSmart = false;
     /** this decision's roll for each fight habit (see uses) */
     habitRolls = new Map<string, boolean>();
     nextPlanAt = 0;
@@ -3031,6 +3051,9 @@ class OfflineBot {
         const curGun = noFighting ? undefined : gunDef(curWeap.type);
 
         this.meleeMode = this.wantsMelee();
+        // potato mode: pick which weapon gets the kill (and so gets swapped for a random one)
+        const potato = this.target ? this.potatoPick(dist) : undefined;
+        if (potato === "melee") this.meleeMode = true;
         if (bestSlot === undefined || this.meleeMode) {
             if (cur !== WeaponSlot.Melee) this.inputs.push(Input.EquipMelee);
             return;
@@ -3039,6 +3062,10 @@ class OfflineBot {
         if (this.target) {
             // just quickswitched: fire this one before going back (swapping again now wouldn't be free)
             if (this.comms.time - this.quickSwitchedAt < 0.8 && curGun && curWeap.ammo > 0 && curWeap.cooldown <= 0.3) {
+                return;
+            }
+            if (typeof potato === "number") {
+                if (cur !== potato) this.inputs.push(potato === WeaponSlot.Primary ? Input.EquipPrimary : Input.EquipSecondary);
                 return;
             }
             // ducking into cover to reload: start now (reloading doesn't slow us), it's done by the time we're there
@@ -3117,6 +3144,51 @@ class OfflineBot {
         if (!gun || p.isReloading()) return true;
         // a fist fight against someone without a gun saves the ammo, and they can't punish it
         return !isArmed(t) && this.coastClear();
+    }
+
+    /**
+     * Potato mode: whatever lands a kill turns into a random weapon of its kind. So with a kill coming up (they're
+     * knocked, or nearly dead), take it with our worst gun to roll that one again, and keep a good gun out of it.
+     * Holding nothing but good guns, a knocked enemy gets finished with the fists instead (if it's safe).
+     * Returns the gun slot to finish with, "melee", or nothing (fight as normal). How reliably a bot thinks of
+     * it depends on its strategy.
+     */
+    potatoPick(dist: number): number | "melee" | undefined {
+        const p = this.player;
+        const t = this.target;
+        // (the Lone Survivr never gets swapped)
+        if (!this.game.map.potatoMode || p.role === "last_man" || !t || t.dead || !this.targetVisible) return undefined;
+        if (this.potatoFor !== t) {
+            this.potatoFor = t;
+            this.potatoSmart = Math.random() < 0.3 + 0.7 * this.skill.strategy;
+        }
+        if (!this.potatoSmart) return undefined;
+        const downed = t.downed;
+        if (!downed && !(t.health < 30 && dist < 30)) return undefined;
+
+        const guns: Array<{ slot: number; def: GunDef; rating: number }> = [];
+        for (const slot of GUN_SLOTS) {
+            const def = gunDef(p.weapons[slot].type);
+            if (!def || isUtilityGun(p.weapons[slot].type) || readyAmmo(p, slot) <= 0) continue;
+            guns.push({ slot, def, rating: gunRating(def) });
+        }
+        if (!guns.length) return undefined;
+        guns.sort((a, b) => a.rating - b.rating);
+        const worst = guns[0];
+        const best = guns[guns.length - 1];
+        if (worst.rating < potatoKeepRating()) {
+            // a standing enemy: only if the worse gun can still finish them quickly from here (about a second;
+            // a swap costs a moment too), or isn't much worse than the good one at this distance anyway
+            if (!downed && worst !== best && worst.slot !== p.curWeapIdx) {
+                const err = this.aimErrRad();
+                const dps = gunDps(worst.def, dist, err);
+                if (t.health / Math.max(dps, 1) > 1 && dps < gunDps(best.def, dist, err) * 0.45) return undefined;
+            }
+            return worst.slot;
+        }
+        // nothing but keepers: fists for a knocked enemy if nobody's about to punish the walk up
+        if (downed && dist < 12 && this.coastClear()) return "melee";
+        return undefined;
     }
 
     /** No enemy on their feet close by (other than our target), and nobody hit us in the last moments. */
