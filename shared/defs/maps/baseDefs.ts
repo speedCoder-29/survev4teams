@@ -342,6 +342,7 @@ export const Main: MapDef = {
             { name: "pkp", count: 1, weight: 0.01 },
             { name: "m249", count: 1, weight: 0.01 },
             { name: "m9", count: 1, weight: 0.01 },
+            { name: "saiga", count: 1, weight: 0.15 },
         ],
         tier_lmgs: [
             { name: "dp28", count: 1, weight: 2 }, // ?

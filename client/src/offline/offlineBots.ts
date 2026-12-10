@@ -386,7 +386,19 @@ function makeSkill(level: number): BotSkill {
 
 /** Has a loaded gun to hand (in a gun slot, so a weapon switch away). */
 function isArmed(pl: Player): boolean {
-    return GUN_SLOTS.some((slot) => !!gunDef(pl.weapons[slot].type) && pl.weapons[slot].ammo > 0);
+    return GUN_SLOTS.some((slot) => !!gunDef(pl.weapons[slot].type) && readyAmmo(pl, slot) > 0);
+}
+
+/**
+ * Rounds a gun can fire before it has to stop and reload: its mag, plus the backpack for an automatic with the
+ * Lone Survivr's hidden Belt Fed perk (which keeps firing out of the backpack once the mag is dry).
+ */
+function readyAmmo(pl: Player, slot: number): number {
+    const w = pl.weapons[slot];
+    if (w.ammo > 0 || !pl.hasPerk("belt_fed")) return w.ammo;
+    const def = gunDef(w.type);
+    if (!def || def.fireMode !== "auto" || !pl.invManager.isValid(def.ammo)) return w.ammo;
+    return pl.invManager.get(def.ammo);
 }
 
 function gunDef(type: string): GunDef | undefined {
@@ -848,14 +860,14 @@ const REF_RATING = 55;
  */
 function playerPower(pl: Player, knowledge = 0): number {
     if (pl.downed) return 0.15;
-    const armed = GUN_SLOTS.some((s) => gunDef(pl.weapons[s].type) && pl.weapons[s].ammo > 0);
+    const armed = GUN_SLOTS.some((s) => gunDef(pl.weapons[s].type) && readyAmmo(pl, s) > 0);
     const armor = 1 + 0.12 * (gearTier(pl.helmet) + gearTier(pl.chest));
     const rough = (pl.health / 100) * armor * (armed ? 1 : 0.35);
     if (knowledge <= 0) return rough;
     let rating = 0;
     for (const slot of GUN_SLOTS) {
         const def = gunDef(pl.weapons[slot].type);
-        if (def && pl.weapons[slot].ammo > 0) rating = Math.max(rating, gunRating(def));
+        if (def && readyAmmo(pl, slot) > 0) rating = Math.max(rating, gunRating(def));
     }
     const guns = rating > 0 ? math.clamp(Math.sqrt(rating / REF_RATING), 0.6, 1.4) : 0.35;
     // armor counted at its square root: the ratios this feeds were set with the rough read's scale
@@ -1898,6 +1910,19 @@ const FEELINGS = {
     bored: ["emote_sleepy", "emote_upsidedownface", "emote_thinkingface"],
     confused: ["emote_question", "emote_thinkingface"],
     victory: ["emote_chickendinner", "emote_gg", "emote_dabface"],
+    /** a teammate got a kill, or got picked back up */
+    cheer: ["emote_thumbsup", "emote_flex", "emote_ok", "emote_salutingface", "emote_heart", "emote_joyface"],
+    /** knocked someone down */
+    knock: ["emote_headshotface", "emote_flex", "emote_sunglassface", "emote_teabag", "emote_joyface"],
+    /** nearly died, or caught in the gas */
+    panic: ["emote_screamingface", "emote_traumatizedface", "emote_bandagedface", "emote_sobface"],
+    /** made it out of a fight on low health */
+    relief: ["emote_bandagedface", "emote_upsidedownface", "emote_flatteredface", "emote_ok"],
+    /** a quiet moment with the squad: just messing about */
+    chill: [
+        "emote_cake", "emote_donut", "emote_potato", "emote_pineapple", "emote_icecream", "emote_chick",
+        "emote_ok", "emote_sunglassface", "emote_picassoface", "emote_bruh", "emote_campfire", "emote_egg",
+    ],
 } as const;
 type Feeling = keyof typeof FEELINGS;
 
@@ -2166,7 +2191,7 @@ class OfflineBot {
     /** the kind of melee we need to break into a sealed room (a sledgehammer for stone), while it lasts */
     breachNeed?: { stone: boolean; until: number };
     /** how much this bot shows its feelings with emotes (a few never do) */
-    chatty = Math.random() < 0.05 ? 0 : util.random(0.5, 1);
+    chatty = Math.random() < 0.02 ? 0 : util.random(0.6, 1);
     emoteAt = -Infinity;
     feelTimer = 0;
     /** what things looked like last tick, to notice what just happened */
@@ -2177,7 +2202,16 @@ class OfflineBot {
         readiness: number;
         won: boolean;
         health: number;
+        mateKills: number;
+        matesDowned: Player[];
+        inGas: boolean;
     };
+    /** the last enemy we knocked down (so it's only celebrated once) */
+    private knocked?: Player;
+    /** lowest health since the last fight started, to notice scraping through one */
+    private lowSince = 100;
+    /** when to next do something silly while nothing's going on */
+    private chillAt?: number;
     /** when to say hello to a real player in our squad (once, shortly after we spawn) */
     private helloAt?: number;
 
@@ -2571,7 +2605,7 @@ class OfflineBot {
         let ours = 0;
         for (const slot of GUN_SLOTS) {
             const def = gunDef(p.weapons[slot].type);
-            if (def && p.weapons[slot].ammo > 0) ours = Math.max(ours, gunDps(def, dist, err));
+            if (def && readyAmmo(p, slot) > 0) ours = Math.max(ours, gunDps(def, dist, err));
         }
         const killRate = (ours * damageTaken(enemy)) / Math.max(enemy.health, 1);
         const urgency = toUs * killRate;
@@ -2629,7 +2663,7 @@ class OfflineBot {
         const A = GameConfig.Action;
         const busy = t.actionType === A.Reload || t.actionType === A.ReloadAlt || t.actionType === A.UseItem
             || t.actionType === A.Revive;
-        const empty = !!gunDef(t.weapons[t.curWeapIdx].type) && t.weapons[t.curWeapIdx].ammo <= 0;
+        const empty = !!gunDef(t.weapons[t.curWeapIdx].type) && readyAmmo(t, t.curWeapIdx) <= 0;
         this.punish = (busy || empty) && p.health > 45 && this.pressure <= 0 && Math.random() < sk.counterplay;
     }
 
@@ -2873,13 +2907,13 @@ class OfflineBot {
         if (this.skill.smartLoot) {
             // knows its guns: expected damage at this distance, from the gun's real stats
             let dps = gunDps(def, dist, this.aimErrRad(), !this.plantsBurst);
-            if (w.ammo <= 0) dps *= 0.4; // needs a reload first
+            if (readyAmmo(p, slot) <= 0) dps *= 0.4; // needs a reload first
             return dps;
         }
         // beginners go by rough rules of thumb
         const range = (bulletDef(def)?.distance ?? 100) * (def.bulletCount > 1 ? 0.5 : 1);
         let score = 10;
-        if (w.ammo <= 0) score -= 6; // needs a reload first
+        if (readyAmmo(p, slot) <= 0) score -= 6; // needs a reload first
         if (def.bulletCount > 1) score += dist < 10 ? 8 : dist > 20 ? -8 : 0; // shotguns
         if (dist > range * 0.8) score -= 10;
         if (def.fireMode === "auto" && dist < 25) score += 2;
@@ -2989,9 +3023,9 @@ class OfflineBot {
                 return;
             }
             // mid fight: if the current gun is empty, either swap to a loaded one or reload
-            if (curGun && curWeap.ammo <= 0) {
+            if (curGun && readyAmmo(p, cur) <= 0) {
                 const other = GUN_SLOTS.find((s) =>
-                    s !== cur && p.weapons[s].ammo > 0 && gunDef(p.weapons[s].type) && !isUtilityGun(p.weapons[s].type)
+                    s !== cur && readyAmmo(p, s) > 0 && gunDef(p.weapons[s].type) && !isUtilityGun(p.weapons[s].type)
                 );
                 if (sk.quickSwap && other !== undefined) {
                     this.inputs.push(other === WeaponSlot.Primary ? Input.EquipPrimary : Input.EquipSecondary);
@@ -3045,7 +3079,7 @@ class OfflineBot {
         }
         // (a bit further once we've started, so we don't flick back and forth)
         if (d > (this.meleeMode ? 7 : 4.5)) return false;
-        const gun = GUN_SLOTS.some((s) => p.weapons[s].ammo > 0 && this.gunScore(s, d) > 0);
+        const gun = GUN_SLOTS.some((s) => readyAmmo(p, s) > 0 && this.gunScore(s, d) > 0);
         if (!gun || p.isReloading()) return true;
         // a fist fight against someone without a gun saves the ammo, and they can't punish it
         return !isArmed(t) && this.coastClear();
@@ -4249,7 +4283,7 @@ class OfflineBot {
             const dist = v2.length(toTarget);
             const dir = v2.normalizeSafe(toTarget, v2.create(1, 0));
             const weapDef = gunDef(p.weapons[p.curWeapIdx].type);
-            const usingGun = !!weapDef && p.weapons[p.curWeapIdx].ammo > 0;
+            const usingGun = !!weapDef && readyAmmo(p, p.curWeapIdx) > 0;
 
             // lead the target based on its movement and our bullet speed
             let aimPoint = target.pos;
@@ -5238,8 +5272,8 @@ class OfflineBot {
     /** Shows a feeling with an emote now and then: chattier bots more often, never twice in a few seconds. */
     express(feeling: Feeling, chance = 1) {
         const now = this.comms.time;
-        if (!this.chatty || now - this.emoteAt < 5 / this.chatty) return;
-        if (Math.random() > chance * (0.4 + this.chatty * 0.6)) return;
+        if (!this.chatty || now - this.emoteAt < 3 / this.chatty) return;
+        if (Math.random() > chance * (0.6 + this.chatty * 0.4)) return;
         const list = FEELINGS[feeling];
         this.emoteAt = now;
         this.game.playerBarn.addEmote(list[Math.floor(Math.random() * list.length)], this.player.__id);
@@ -5255,6 +5289,7 @@ class OfflineBot {
         const alive = this.game.playerBarn.livingPlayers;
         const won = alive.length > 0 && alive.every((o) => o === p || (this.game.isTeamMode && o.teamId === p.teamId));
         const m = this.mood;
+        const inGas = this.game.gas.isInGas(p.pos);
         this.mood = {
             kills: p.kills,
             downed: p.downed,
@@ -5262,9 +5297,18 @@ class OfflineBot {
             readiness: this.readiness,
             won,
             health: p.health,
+            mateKills: mates.reduce((n, o) => n + o.kills, 0),
+            matesDowned: mates.filter((o) => o.downed && !o.dead),
+            inGas,
         };
         this.helloAt ??= now + util.random(2, 6);
+        this.chillAt ??= now + util.random(20, 50);
+        const quiet = now - Math.max(this.lastThreatAt, 0);
+        if (quiet < 1) this.lowSince = Math.min(this.lowSince, p.health);
         if (!m) return;
+        const t = this.target;
+        const knockedNow = !!t && t.downed && !t.dead && t.downedBy === p && t !== this.knocked;
+        if (knockedNow) this.knocked = t;
 
         // a real player on our team emoted at us: answer with the same one, or something friendly
         const reply = this.comms.replies.get(p);
@@ -5285,28 +5329,45 @@ class OfflineBot {
             this.express("victory", 2);
         } else if (p.kills > m.kills) {
             // rubbing it in is for the cocky few
-            this.express(Math.random() < 0.15 * this.chatty ? "cocky" : "proud", 0.8);
+            this.express(Math.random() < 0.3 * this.chatty ? "cocky" : "proud", 1);
+        } else if (knockedNow) {
+            this.express("knock", 0.6);
         } else if (p.downed && !m.downed) {
-            this.express("angry", 0.6);
+            this.express("angry", 0.9);
         } else if (!p.downed && m.downed) {
-            this.express("thanks", 0.9);
+            this.express("thanks", 1);
         } else if (m.mates.some((o) => o.dead)) {
-            this.express("grief", 0.8);
-        } else if (this.readiness > m.readiness + 0.12 && this.readiness > 0.5) {
+            this.express("grief", 1);
+        } else if (this.mood.mateKills > m.mateKills) {
+            this.express("cheer", 0.5);
+        } else if (m.matesDowned.some((o) => !o.downed && !o.dead)) {
+            // a teammate back on their feet
+            this.express("cheer", 0.6);
+        } else if (inGas && !m.inGas) {
+            this.express("panic", 0.4);
+        } else if (p.health < 25 && m.health >= 25 && !p.downed) {
+            this.express("panic", 0.4);
+        } else if (quiet > 6 && this.lowSince < 35 && !p.downed) {
+            // scraped through a fight
+            this.lowSince = 100;
+            this.express("relief", 0.7);
+        } else if (this.readiness > m.readiness + 0.08 && this.readiness > 0.4) {
             // a big upgrade (a good gun, level 3 armour)
-            this.express("happy", 0.6);
+            this.express("happy", 0.8);
         } else if (p.health < m.health - 4 && !this.target) {
             // shot by someone we can't see
-            this.express("confused", 0.5);
+            this.express("confused", 0.8);
         } else if (now >= this.helloAt) {
             this.helloAt = Infinity;
-            if (mates.some((o) => !o.bot && !o.dead && v2.distance(o.pos, p.pos) < 25)) this.express("hello", 2);
-        } else if (
-            now > 60 && now - Math.max(this.lastThreatAt, 0) > 30 && now - this.emoteAt > 60 && Math.random() < 0.005
-        ) {
-            // nothing's happened for ages
-            this.express("bored", 0.5);
+            const human = mates.some((o) => !o.bot && !o.dead && v2.distance(o.pos, p.pos) < 25);
+            this.express("hello", human ? 2 : 0.5);
+        } else if (now >= this.chillAt && quiet > 15) {
+            // nothing going on: mess about now and then (more with the squad around to see it)
+            this.chillAt = now + util.random(25, 60) / this.chatty;
+            const company = mates.some((o) => !o.dead && v2.distance(o.pos, p.pos) < 20);
+            this.express(quiet > 45 && Math.random() < 0.4 ? "bored" : "chill", company ? 0.8 : 0.35);
         }
+        if (quiet > 6 && this.lowSince < 100 && this.lowSince >= 35) this.lowSince = 100;
     }
 
     // ------------------------------------------------------------------
@@ -5905,12 +5966,14 @@ class OfflineBot {
             want = "heal";
         } else if (BATTLE.coverReload && gun && reserve > 0 && w.ammo < gun.maxClip) {
             const other = GUN_SLOTS.some((s) =>
-                s !== p.curWeapIdx && p.weapons[s].ammo > 0 && gunDef(p.weapons[s].type)
+                s !== p.curWeapIdx && readyAmmo(p, s) > 0 && gunDef(p.weapons[s].type)
                 && !isUtilityGun(p.weapons[s].type)
             );
-            const empty = w.ammo <= 0 && !(sk.quickSwap && other);
+            const empty = readyAmmo(p, p.curWeapIdx) <= 0 && !(sk.quickSwap && other);
             // a few rounds left and cover right next to us: worth a reload there rather than run dry in the open
-            const low = this.targetVisible && w.ammo <= gun.maxClip * 0.3 && !!this.fightCover
+            // (not with Belt Fed on an automatic: it just keeps firing out of the backpack)
+            const belt = gun.fireMode === "auto" && p.hasPerk("belt_fed");
+            const low = this.targetVisible && !belt && w.ammo <= gun.maxClip * 0.3 && !!this.fightCover
                 && v2.distance(this.fightCover, p.pos) < 5;
             if (empty || low || p.isReloading()) want = "reload";
         }

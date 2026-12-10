@@ -472,6 +472,13 @@ export class WeaponManager {
         };
     }
 
+    /** Belt Fed: this gun fires out of the backpack once its mag is empty (automatics, with ammo to spare) */
+    beltFeeds(weaponDef: GunDef): boolean {
+        const inv = this.player.invManager;
+        return weaponDef.fireMode === "auto" && this.player.hasPerk("belt_fed") && !this.isInfinite(weaponDef)
+            && inv.isValid(weaponDef.ammo) && inv.get(weaponDef.ammo as InventoryItem) > 0;
+    }
+
     isInfinite(weaponDef: GunDef): boolean {
         return (
             !weaponDef.ignoreEndlessAmmo
@@ -718,7 +725,13 @@ export class WeaponManager {
         const itemDef = GameObjectDefs.typeToDef(this.activeWeapon, "gun");
 
         const weapon = this.weapons[this.curWeapIdx];
-        this.scheduledReload = weapon.ammo <= 1;
+        // Belt Fed (Lone Survivr): once an automatic's mag is empty, it carries on firing a round at a time
+        // straight out of the backpack instead of stopping to reload (the mag's own rounds go first, so none
+        // are wasted)
+        const beltFed = this.beltFeeds(itemDef);
+        const fromBelt = beltFed && weapon.ammo <= 0;
+        if (fromBelt) weapon.ammo += this.player.invManager.take(itemDef.ammo as InventoryItem, 1);
+        this.scheduledReload = weapon.ammo <= 1 && !beltFed;
 
         if (weapon.ammo <= 0) return;
 
@@ -814,7 +827,7 @@ export class WeaponManager {
         const hasCombatStims = this.player.combatStimsActive;
         const shouldApplyChambered = this.player.hasPerk("chambered")
             && itemDef.ammo !== "12gauge"
-            && (weapon.ammo === 0 // ammo count already decremented
+            && ((weapon.ammo === 0 && !fromBelt) // ammo count already decremented
                 || weapon.ammo === this.getAmmoStats(itemDef).maxClip - 1);
 
         let damageMult = 1;
@@ -941,7 +954,7 @@ export class WeaponManager {
                 apRounds: hasApRounds,
                 highVelocity: hasHighVelocity,
                 combatStims: hasCombatStims,
-                lastShot: weapon.ammo <= 0,
+                lastShot: weapon.ammo <= 0 && !this.beltFeeds(itemDef),
                 reflectObjId: this.player.obstacleOutfit?.__id,
                 onHitFx: hasExplosive ? "explosion_rounds" : undefined,
             };

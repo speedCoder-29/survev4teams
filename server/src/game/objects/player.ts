@@ -955,6 +955,7 @@ export class Player extends BaseGameObject {
         }
 
         this.role = role;
+        this.hiddenPerks = roleDef.hiddenPerks ?? [];
         this.inventoryDirty = true;
         this.setDirty();
 
@@ -1163,6 +1164,7 @@ export class Player extends BaseGameObject {
     removeRole(): void {
         if (!this.role) return;
         this.role = "";
+        this.hiddenPerks = [];
         if (this.hasRoleHelmet) {
             this.hasRoleHelmet = false;
             this.helmet = "";
@@ -1309,8 +1311,11 @@ export class Player extends BaseGameObject {
         this.recalculateMinBoost();
     }
 
+    /** the role's hidden perks: work like any other perk but aren't sent to anyone's perk bar */
+    hiddenPerks: string[] = [];
+
     hasPerk(type: string) {
-        return this._perkTypes.includes(type);
+        return this._perkTypes.includes(type) || this.hiddenPerks.includes(type);
     }
 
     hasActivePan() {

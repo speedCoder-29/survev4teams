@@ -59,6 +59,8 @@ export interface RoleDef {
     perks?: (string | (() => string))[];
     // "Buffed Roles" on the home page: these replace the normal perks / backpack / weapons (by slot)
     buffedPerks?: (string | (() => string))[];
+    /** perks the role always has that never show in the perk bar (and don't take a perk slot) */
+    hiddenPerks?: string[];
     buffedBackpack?: string;
     buffedWeapons?: Partial<Record<number, BasicRoleWeapon>>;
     mapIndicator?: MapIndicatorDef;
@@ -436,6 +438,8 @@ export const RoleDefs: Record<string, RoleDef> = {
                 ]).type,
         ],
         buffedPerks: ["steelskin", "ap_rounds", "splinter", "takedown", "windwalk", "field_medic", "lifeline"],
+        // Belt Fed: an automatic that's run its mag dry keeps firing straight out of the backpack
+        hiddenPerks: ["belt_fed"],
         defaultItems: createDefaultItems({
             weapons: [
                 { type: "", ammo: 0 },
