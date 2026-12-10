@@ -8,9 +8,9 @@ import { ClientSocket } from "../../../server/src/game/socket.ts";
 import { type MapDefKey, MapDefs } from "../../../shared/defs/mapDefs.ts";
 import type { TeamMode } from "../../../shared/gameConfig.ts";
 import type { GameWsDisconnectReason } from "../../../shared/types/api.ts";
-import { balancedBotLevel, OfflineBotManager } from "./offlineBots.ts";
+import { balancedBotLevel, customPlacer, OfflineBotManager } from "./offlineBots.ts";
 import { BALANCED_BOT_LEVEL } from "./offlineModes.ts";
-import type { CustomBot, OfflineFromWorker, OfflineToWorker } from "./workerConnection.ts";
+import type { BotPlan, CustomBot, OfflineFromWorker, OfflineToWorker } from "./workerConnection.ts";
 
 function post(msg: OfflineFromWorker, transfer: Transferable[] = []) {
     (self as unknown as Worker).postMessage(msg, transfer);
@@ -46,6 +46,7 @@ let bots: OfflineBotManager | undefined;
 let botCount = 0;
 let balanced = false;
 let customBots: CustomBot[] = [];
+let plan: BotPlan | undefined;
 let botLevel = 5;
 let playerJoined = false;
 const socket = new WorkerSocket();
@@ -80,6 +81,7 @@ self.onmessage = (e: MessageEvent<OfflineToWorker>) => {
             );
             botCount = msg.botCount;
             customBots = msg.customBots ?? [];
+            plan = msg.plan;
             botLevel = msg.botLevel;
             // offline matches add their own bots; the multiplayer lobby filler stays off
             game.botFiller = undefined;
@@ -130,12 +132,19 @@ self.onmessage = (e: MessageEvent<OfflineToWorker>) => {
                 if (bots) bots.buffedRoles = !!socket.getUserData()?.player?.buffedRoles;
                 // the player's own bots first (named, and at their own level if they picked one), then the rest
                 const matchLevel = () => (balanced ? balancedBotLevel() : botLevel);
-                for (const c of customBots.slice(0, botCount)) {
-                    if (!game?.canJoin) break;
-                    bots?.addBot(c.name, c.level || matchLevel());
-                }
+                const place = customPlacer(game, socket.getUserData()?.player);
+                customBots.slice(0, botCount).forEach((c, i) => {
+                    if (!game?.canJoin) return;
+                    bots?.addBot(c.name, plan?.custom[i] ?? (c.level || matchLevel()), place(c.team));
+                });
                 if (bots) bots.takenNames = new Set(customBots.map((c) => c.name.toLowerCase()));
-                bots?.addBots(Math.max(0, botCount - customBots.length), balanced ? balancedBotLevel : undefined);
+                if (plan) {
+                    // the level boxes: exactly that many of each level
+                    const rest = plan.rest.slice();
+                    bots?.addBots(rest.length, () => rest.pop() ?? 5);
+                } else {
+                    bots?.addBots(Math.max(0, botCount - customBots.length), balanced ? balancedBotLevel : undefined);
+                }
                 console.log(
                     `[offline] added ${bots?.bots.length} bots in ${Math.round(performance.now() - botsStart)}ms`,
                 );

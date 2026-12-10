@@ -34,6 +34,8 @@ export interface JoinTokenData {
         autoFill: boolean;
         playerCount: number;
         groupHashToJoin: string;
+        /** faction modes: put the player on this side (FactionTeam) instead of the smallest one (offline custom bots) */
+        teamId?: number;
     };
 }
 

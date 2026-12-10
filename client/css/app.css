@@ -123,7 +123,9 @@ a:active {
     align-items: center;
     display: flex;
     flex-direction: column;
-    margin-bottom: 124px;
+    /* the bot match options make the menu reach well below its 360px row, so lift everything to keep
+    the logo and the whole menu centered, without pushing the logo off the top of short screens */
+    margin-bottom: clamp(124px, 100vh - 390px, 242px);
 }
 
 @media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
@@ -497,14 +499,16 @@ a:active {
 #start-menu {
     /* grows with its contents, so the background reaches behind all of the bot match options */
     align-self: flex-start;
-    max-height: none;
+    /* menu.ts sets --start-menu-fit to the room left below it, so short screens scroll instead of cutting it off */
+    max-height: var(--start-menu-fit, none);
+    overflow-y: auto;
     padding: 20px;
     width: 300px;
 }
 
 /* "How to Play" scrolls inside the menu */
 #start-menu.display-help {
-    max-height: 440px;
+    max-height: min(440px, var(--start-menu-fit, 440px));
 }
 
 @media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
@@ -7586,6 +7590,72 @@ input [type="image"]:focus {
     cursor: pointer;
 }
 
+#bot-match-options .bot-level-head > span:first-child {
+    width: auto;
+    flex: 1;
+}
+
+#bot-level-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    margin: 2px 0 6px;
+}
+
+.bot-level-box {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.3);
+    overflow: hidden;
+}
+
+.bot-level-box > span {
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: bold;
+    line-height: 18px;
+    text-align: center;
+}
+
+/* easy levels green, hard ones red */
+.bot-level-box[data-level="1"] > span, .bot-level-box[data-level="2"] > span { background: #3d7a3a; }
+.bot-level-box[data-level="3"] > span, .bot-level-box[data-level="4"] > span { background: #6b7a2e; }
+.bot-level-box[data-level="5"] > span, .bot-level-box[data-level="6"] > span { background: #8a6d22; }
+.bot-level-box[data-level="7"] > span, .bot-level-box[data-level="8"] > span { background: #8a4a22; }
+.bot-level-box[data-level="9"] > span, .bot-level-box[data-level="10"] > span { background: #8a2b2b; }
+
+.bot-level-box input {
+    width: 100%;
+    height: 24px;
+    padding: 0 2px;
+    border: none;
+    background: #262626;
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 14px;
+    text-align: center;
+    outline: none;
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.bot-level-box input::-webkit-outer-spin-button,
+.bot-level-box input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.bot-level-box input:focus {
+    box-shadow: inset 0 0 0 2px #50af4b;
+}
+
+.bot-level-box input::placeholder {
+    color: #6d6d6d;
+}
+
 #bot-match-options .bot-match-warning {
     margin: 2px 0 6px;
     color: #ffb400;
@@ -7625,7 +7695,7 @@ input [type="image"]:focus {
 #modal-custom-bots .modal-content {
     top: 50%;
     left: 50%;
-    width: 440px;
+    width: 540px;
     max-width: calc(100vw - 20px);
     transform: translate(-50%, -50%);
 }
@@ -7694,6 +7764,10 @@ input [type="image"]:focus {
     cursor: pointer;
 }
 
+#modal-custom-bots select.custom-bot-team {
+    width: 100px;
+}
+
 #btn-custom-bot-add {
     width: 64px;
     height: 30px;
@@ -7728,8 +7802,12 @@ input [type="image"]:focus {
     flex: 1;
 }
 
-.custom-bots-head span:last-child {
+.custom-bots-head span:nth-child(2) {
     width: 118px;
+}
+
+.custom-bots-head span:nth-child(3) {
+    width: 100px;
 }
 
 #custom-bots-list {

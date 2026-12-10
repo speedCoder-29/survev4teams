@@ -1193,7 +1193,7 @@
                                 </div>
                                 <label
                                     id="buffed-roles-option"
-                                    title="Stronger promoted roles. Lone Survivr: all 7 perks. Commander: dual flare gun, plus Indomitable Spirit while the team is 10+ players behind. Lieutenant: level 4 pack, Hollow-Points (rarely AP Rounds). Marksman: One in the Chamber or High-Velocity Rounds. Recon: One With Nature, dual P30L instead of dual G18C. Grenadier: Fabricate or Hyperfragmentation. Medic: level 4 pack, Combat Medic. Bugler: Endless Ammo. In bot matches this counts for the bots too."
+                                    title="Stronger promoted roles. Lone Survivr: all 7 perks. Commander: dual flare gun, plus Indomitable Spirit once the team falls 10+ players behind, kept until the team has the most players alive. Lieutenant: level 4 pack, Hollow-Points (rarely AP Rounds). Marksman: One in the Chamber or High-Velocity Rounds. Recon: One With Nature, dual P30L instead of dual G18C. Grenadier: Fabricate or Hyperfragmentation. Medic: level 4 pack, Combat Medic. Bugler: Endless Ammo. In bot matches this counts for the bots too."
                                 >
                                     <input type="checkbox" id="buffed-roles-checkbox" />
                                     <span>Buffed Roles</span>
@@ -1204,19 +1204,17 @@
                                         id="bot-mode-select"
                                         class="server-select menu-option btn-hollow btn-hollow-selected"
                                     ></select>
-                                    <label class="bot-match-row">
-                                        <span>Bots</span>
-                                        <input type="range" id="bot-count-slider" min="1" max="79" step="1" />
-                                        <span id="bot-count-value" class="bot-match-value"></span>
-                                    </label>
+                                    <div class="bot-match-row bot-level-head">
+                                        <span>Bots per level</span>
+                                        <span id="bot-total" class="bot-match-value"></span>
+                                    </div>
+                                    <div
+                                        id="bot-level-grid"
+                                        title="How many bots of each level (1 = easiest, 10 = hardest). Leave them all empty for the mode's usual number of bots at mixed levels. 400 at most."
+                                    ></div>
                                     <div id="bot-count-warning" class="bot-match-warning" style="display: none">
                                         Warning: more than 200 bots may cause lag
                                     </div>
-                                    <label class="bot-match-row">
-                                        <span>Bot level</span>
-                                        <input type="range" id="bot-level-slider" min="1" max="11" step="1" />
-                                        <span id="bot-level-value" class="bot-match-value"></span>
-                                    </label>
                                     <a
                                         class="btn-darken menu-option"
                                         id="btn-custom-bots"
@@ -2209,8 +2207,9 @@
                     </div>
                     <div class="modal-body">
                         <div class="custom-bots-help">
-                            Name your own bots and pick a level for each one. They join every bot match first and
-                            random bots fill the rest.
+                            Name your own bots and pick a level and team for each one. They join every bot match
+                            first and random bots fill the rest. Bots with the same squad number spawn together. Teams
+                            only count in duo, squad and faction matches.
                         </div>
                         <label class="custom-bots-toggle">
                             <input type="checkbox" id="custom-bots-on" />
@@ -2225,12 +2224,14 @@
                                 placeholder="Name (or several: Ann, Bob, Cat)"
                             />
                             <select id="custom-bot-level" title="Level for the bots you add"></select>
+                            <select id="custom-bot-team" class="custom-bot-team" title="Team for the bots you add"></select>
                             <a class="btn-green btn-darken" id="btn-custom-bot-add">Add</a>
                         </div>
                         <div id="custom-bots-error" class="custom-bots-error"></div>
                         <div class="custom-bots-head">
                             <span>Name</span>
                             <span>Level</span>
+                            <span>Team</span>
                         </div>
                         <div id="custom-bots-list"></div>
                         <div id="custom-bots-empty">No bots yet. Add a name above.</div>

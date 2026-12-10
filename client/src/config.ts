@@ -127,11 +127,13 @@ const defaultConfig = {
 
     // "Play vs Bots" menu
     botModeIdx: 0,
-    /** 0 = default for the mode */
+    /** (old sliders, only read once to fill in botLevelCounts) 0 = default for the mode */
     botCount: 0,
     botLevel: 5,
-    /** bots with names (and levels) the player picked; level 0 = whatever the level slider says */
-    customBots: [] as Array<{ name: string; level: number }>,
+    /** how many bots of each level, 1 to 10 (all empty = the mode's default number, mixed levels) */
+    botLevelCounts: [] as number[],
+    /** bots with names (and levels) the player picked; level 0 = one of the levels from the boxes */
+    customBots: [] as Array<{ name: string; level: number; team?: number }>,
     customBotsOn: true,
 
     /** stronger promoted roles (for the bots too in offline matches) */

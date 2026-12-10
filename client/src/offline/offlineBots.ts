@@ -8,6 +8,7 @@
 
 import type { Client } from "../../../server/src/game/client.ts";
 import type { Game } from "../../../server/src/game/game.ts";
+import type { Group } from "../../../server/src/game/group.ts";
 import type { Building } from "../../../server/src/game/objects/building.ts";
 import type { Loot } from "../../../server/src/game/objects/loot.ts";
 import type { Obstacle } from "../../../server/src/game/objects/obstacle.ts";
@@ -29,6 +30,7 @@ import { customizableItems } from "../../../shared/utils/loadout.ts";
 import { math } from "../../../shared/utils/math.ts";
 import { util } from "../../../shared/utils/util.ts";
 import { v2, type Vec2 } from "../../../shared/utils/v2.ts";
+import { CUSTOM_TEAM } from "./workerConnection.ts";
 
 const BOT_NAMES = [
     "Ace",
@@ -285,6 +287,37 @@ const BATTLE = {
     finishSafe: true,
     shootRevivers: true,
     trade: false,
+    /** turn the strafe around before running into a wall or tree (and standing still against it) */
+    wallStrafe: true,
+    /** keep an enemy with only a melee weapon (or no ammo) at gun range */
+    kiteMelee: true,
+    /** bolt-action: duck behind cover between shots, out again once it's ready */
+    peekShoot: true,
+    /** retreat away from every enemy we know about, not just the one we were fighting */
+    retreatAll: true,
+    /** someone running out of sight: head for where they're going, not where they were */
+    intercept: true,
+    /** pick the strafe direction that leans towards the nearest cover */
+    strafeToCover: true,
+    /**
+     * top the gun up further in a lull right before pushing or chasing (off: tested worse at level 8, 4v4 squads,
+     * the extra reloads got caught out when the enemy came back round the corner)
+     */
+    topUpPush: false,
+    /** a shotgun against a rifle at range: wait at the corner instead of crossing open ground */
+    shotgunCorner: true,
+    /** a second enemy squad turned up: back off and use cover rather than fight both */
+    thirdParty: true,
+    /** a knocked enemy with friends close by: shoot it from range and the reviver, don't walk in */
+    baitKnock: true,
+    /**
+     * hurt mid fight, before it's bad enough to retreat: get behind cover first, then heal there (off: tested worse
+     * in 4v4 squads at levels 5 and 8, ducking out early took a gun out of the fight; badly hurt bots already
+     * retreat to cover and only heal once out of sight)
+     */
+    coverHeal: false,
+    /** empty, or low with cover a step away: reload on the way into cover and hold fire until it's done */
+    coverReload: true,
 };
 
 /** Abilities that switch on from a given level. */
@@ -331,11 +364,19 @@ type Unlocks = { -readonly [K in keyof typeof UNLOCK_LEVEL]: boolean };
 /** Everything a bot's level controls, read from the tables above. */
 type BotSkill = LevelStats & Unlocks & { level: number };
 
+/**
+ * Overall difficulty trim: every level plays this fraction of the way towards the level below it (level 1, already
+ * the floor, is left alone). Keeps the levels in order while making all of them a little easier.
+ */
+const SKILL_NERF = 0.2;
+
 function makeSkill(level: number): BotSkill {
     const lvl = math.clamp(Math.round(level), MIN_BOT_LEVEL, MAX_BOT_LEVEL);
     const skill = { level: lvl } as BotSkill;
     for (const key of Object.keys(LEVEL_TABLE) as Array<keyof typeof LEVEL_TABLE>) {
-        skill[key] = LEVEL_TABLE[key][lvl - 1];
+        const row = LEVEL_TABLE[key];
+        const v = row[lvl - 1];
+        skill[key] = lvl > 1 ? v + (row[lvl - 2] - v) * SKILL_NERF : v;
     }
     for (const key of Object.keys(UNLOCK_LEVEL) as Array<keyof typeof UNLOCK_LEVEL>) {
         skill[key] = lvl >= UNLOCK_LEVEL[key];
@@ -2012,6 +2053,11 @@ class OfflineBot {
     fightCoverTimer = 0;
     /** this decision's roll of the level's coverUse chance */
     usesCover = false;
+    /** committed to ducking behind fightCover to reload or heal, until done or duckUntil */
+    duck?: "reload" | "heal";
+    duckUntil = 0;
+    /** after deciding not to duck (or finding no cover), when to think about it again */
+    duckCheckAt = 0;
     coverTimer = 0;
     fleeDir?: Vec2;
     fleeTimer = 0;
@@ -2050,6 +2096,8 @@ class OfflineBot {
     noMedicUntil = 0;
     nextCommandAt = 0;
     lastSeenAt = -Infinity;
+    /** the target's velocity when we last saw it (to cut off a runner) */
+    lastSeenVel = v2.create(0, 0);
     /** Lone Survivr: where only one enemy at a time can see us (see pickLoneSpot) */
     loneSpot?: Vec2;
     loneSpotTimer = 0;
@@ -2211,6 +2259,7 @@ class OfflineBot {
         this.pickLoneSpot(dt);
         this.pickRange();
         this.readBattle();
+        this.updateDuck();
         this.pickWeapon();
         this.pickHeal();
         this.pickScope();
@@ -2243,13 +2292,16 @@ class OfflineBot {
         this.fightCoverTimer -= dt;
         // (rolled each decision: lower levels often just stand there reloading)
         this.usesCover = Math.random() < sk.coverUse + (sk.coverUse > 0 ? this.battle.cover : 0);
-        if (this.throwPlan?.fromCover) this.usesCover = true;
-        if (this.target && !this.retreating && this.usesCover && (this.hasUsableGun() || this.throwPlan?.fromCover)) {
+        if (this.throwPlan?.fromCover || this.duck) this.usesCover = true;
+        if (
+            this.target && !this.retreating && this.usesCover
+            && (this.hasUsableGun() || this.throwPlan?.fromCover || this.duck)
+        ) {
             const d = v2.distance(p.pos, this.target.pos);
             if (d > 8 && (this.fightCoverTimer <= 0 || !this.fightCover)) {
                 this.fightCoverTimer = 1;
-                const c = this.findCover(this.target.pos);
-                this.fightCover = c && v2.distance(c, p.pos) <= 9 ? c : undefined;
+                const c = this.findCover(this.target.pos, this.duck ? this.otherThreats() : []);
+                this.fightCover = c && v2.distance(c, p.pos) <= this.duckReach() ? c : undefined;
             } else if (d <= 8) {
                 this.fightCover = undefined;
             }
@@ -2469,6 +2521,7 @@ class OfflineBot {
         if (best && bestVisible) {
             this.lastSeenPos = v2.copy(best.pos);
             this.lastSeenAt = this.comms.time;
+            this.lastSeenVel = v2.copy(best.moveVel);
         }
         // anything hostile around, or losing health (shot from somewhere we can't see)
         if (best || p.health < this.lastHealth - 0.5) this.lastThreatAt = this.comms.time;
@@ -2655,6 +2708,47 @@ class OfflineBot {
             why("our shotgun");
         }
 
+        // a shotgun against a rifle at range: crossing open ground to them is how shotguns lose. Out of sight, wait
+        // at the corner for them to come close; in the open, make them miss on the way in
+        if (
+            BATTLE.shotgunCorner && ours && ours.bulletCount > 1 && theirs && theirs.bulletCount === 1
+            && !t.downed && dist > 14
+        ) {
+            if (hidden) {
+                read.chase -= 10;
+                why("shotgun: wait at the corner");
+            } else {
+                read.strafe = Math.max(read.strafe, 1.4);
+                read.cover += 0.2;
+                why("shotgun at range");
+            }
+        }
+
+        // a third party: a second enemy squad (another side, in modes with more than two) showed up while we're in
+        // this. Whoever stays in the open fighting both loses, so back off and use cover
+        const faction = this.game.map.factionMode;
+        if (BATTLE.thirdParty && (this.game.isTeamMode || faction)) {
+            const sides = new Set<number>();
+            for (const s of this.comms.sightingsFor(p.teamId)) {
+                const e = s.enemy;
+                if (e.dead || e.downed || now - s.time > 4 || v2.distance(s.pos, p.pos) > 40) continue;
+                sides.add(faction ? e.teamId : e.groupId);
+            }
+            if (sides.size >= 2) {
+                read.range += 4;
+                read.cover += 0.25;
+                read.chase -= 10;
+                why("third party");
+            }
+        }
+
+        // nothing to shoot back with (a melee weapon, or guns but no ammo): they have to reach us, so don't let them
+        if (BATTLE.kiteMelee && ours && !isArmed(t) && !t.downed && this.hasUsableGun()) {
+            read.range += ours.bulletCount > 1 ? 2 : 6;
+            read.chase += 4;
+            why("kite their melee");
+        }
+
         // their aim: looking right at us while we can't shoot back (reloading, healing), move a lot harder
         const facing = v2.dot(t.dir, v2.normalizeSafe(v2.sub(p.pos, t.pos), t.dir)) > 0.9;
         const A = GameConfig.Action;
@@ -2691,6 +2785,28 @@ class OfflineBot {
         read.strafe = 1 + (read.strafe - 1) * k;
         read.flank = read.flank && Math.random() < k;
         this.battle = read;
+    }
+
+    /**
+     * How empty the gun gets before a lull in the fight is used to reload it: half, or most of the way full when
+     * we're about to go after them (a push or a chase is no time to run dry).
+     */
+    topUpAt(): number {
+        const plan = this.plan;
+        const going = (plan?.strategy === "push" || plan?.strategy === "engage") && plan.target === this.target
+            || this.intent === "chase";
+        return BATTLE.topUpPush && going && this.pressure <= 0 && this.skill.counterplay > 0 ? 0.8 : 0.5;
+    }
+
+    /** True if a knocked enemy has friends of theirs (still standing) close by, seen in the last few seconds. */
+    friendsNear(downed: Player): boolean {
+        const now = this.comms.time;
+        for (const s of this.comms.sightingsFor(this.player.teamId)) {
+            const e = s.enemy;
+            if (e === downed || e.dead || e.downed || e.groupId !== downed.groupId || now - s.time > 5) continue;
+            if (v2.distance(s.pos, downed.pos) < 15) return true;
+        }
+        return false;
     }
 
     /** Typical aim error in radians (half the level's worst case). */
@@ -2857,10 +2973,15 @@ class OfflineBot {
             if (this.comms.time - this.quickSwitchedAt < 0.8 && curGun && curWeap.ammo > 0 && curWeap.cooldown <= 0.3) {
                 return;
             }
+            // ducking into cover to reload: start now (reloading doesn't slow us), it's done by the time we're there
+            if (this.duck === "reload") {
+                if (!p.isReloading() && curGun && curWeap.ammo < curGun.maxClip) this.inputs.push(Input.Reload);
+                return;
+            }
             // a lull in the fight (they're out of sight for a moment): top up now rather than run dry later
             if (
                 BATTLE.lullReload && curGun && sk.topOffReload && !this.targetVisible && !p.isReloading()
-                && this.comms.time - this.lastSeenAt > 1.2 && curWeap.ammo < curGun.maxClip * 0.5
+                && this.comms.time - this.lastSeenAt > 1.2 && curWeap.ammo < curGun.maxClip * this.topUpAt()
                 && p.invManager.isValid(curGun.ammo) && p.invManager.get(curGun.ammo) > 0
                 && v2.distance(p.pos, this.target.pos) > 6
             ) {
@@ -2950,10 +3071,14 @@ class OfflineBot {
         const inv = p.invManager;
 
         const enemyDist = this.target ? v2.distance(p.pos, this.target.pos) : Infinity;
+        // ducked in behind cover to heal: out of their sight is enough, even with them close
+        const tucked = this.duck === "heal" && !this.targetVisible && !!this.fightCover
+            && v2.distance(p.pos, this.fightCover) < 1.5 && enemyDist > 8;
         const safe = !this.target
             || (!this.targetVisible && enemyDist > 15)
             || enemyDist > 35
-            || (this.retreating && !this.targetVisible);
+            || (this.retreating && !this.targetVisible)
+            || tucked;
         const gas = this.game.gas;
         const inGas = gas.isInGas(p.pos);
         const count = (item: string) => (inv.isValid(item) ? inv.get(item) : 0);
@@ -4144,8 +4269,13 @@ class OfflineBot {
             const tp = this.throwPlan;
             // (cooking a Hyperfragmentation grenade: hidden until the last moment, then out to throw it)
             const peeking = !!tp?.fromCover && tp.held > 0 && tp.held >= tp.cook - 0.5;
+            // a bolt-action between shots: nothing to do in the open but get shot, so step behind something close
+            // and come back out when it's ready (the reappearance is where the next shot comes from)
+            const boltDuck = BATTLE.peekShoot && usingGun && !!weapDef && weapDef.fireMode === "single"
+                && weapDef.fireDelay >= 0.9 && weapDef.bulletCount === 1 && sk.counterplay > 0.1
+                && this.tapTimer > 0.35 && !!cover && v2.distance(cover, p.pos) < 5;
             const wantCover = !!cover && dist > 8 && !outsideZone && this.usesCover && !peeking
-                && (reloadingNow || healing || (!!weapDef && !usingGun));
+                && (reloadingNow || healing || (!!weapDef && !usingGun) || boltDuck || !!this.duck);
 
             if (wantCover && cover) {
                 move = v2.distance(p.pos, cover) > 0.8 ? this.moveTo(cover, dt) : v2.create(0, 0);
@@ -4159,6 +4289,16 @@ class OfflineBot {
                     const side = (p.__id % 2 ? 1 : -1) * 8;
                     const spot = v2.add(goal, v2.mul(v2.perp(to), side));
                     if (!this.deadly(spot)) goal = spot;
+                } else if (BATTLE.intercept && sk.counterplay > 0 && !target.downed && now - this.lastSeenAt < 2.5) {
+                    // they were running away when they dropped out of sight: go where they're headed, not where
+                    // they were (following footsteps around a corner only ever finds where they used to be)
+                    const vel = this.lastSeenVel;
+                    const fromUs = v2.normalizeSafe(v2.sub(goal, p.pos), dir);
+                    if (v2.length(vel) > 3 && v2.dot(v2.normalizeSafe(vel, fromUs), fromUs) > 0.3) {
+                        const ahead = Math.min(now - this.lastSeenAt + 0.6, 2) * Math.min(1, sk.counterplay * 2);
+                        const spot = v2.add(goal, v2.mul(vel, ahead));
+                        if (!this.deadly(spot) && this.isPathClear(goal, spot)) goal = spot;
+                    }
                 }
                 const plan = this.plan;
                 if (
@@ -4208,8 +4348,12 @@ class OfflineBot {
                 // the situation: outnumbered, out of ammo, up against a shotgun... (see readBattle)
                 ideal = Math.max(isShotgun ? 3 : 5, ideal + this.battle.range);
                 if (this.punish) ideal = Math.min(ideal, isShotgun ? 4 : 8);
+                // knocked, with their friends close by: walking in to finish them walks into the friends. Finish
+                // them from range instead and shoot whoever comes out to pick them up
+                const baiting = BATTLE.baitKnock && target.downed && sk.counterplay > 0.2 && this.friendsNear(target);
+                if (baiting) ideal = Math.max(ideal, 14);
                 // rushing: close in on a hurt enemy while we're clearly in better shape
-                if (sk.rush > 0 && target.health < 50 && p.health > target.health + 25 && this.pressure <= 0) {
+                if (!baiting && sk.rush > 0 && target.health < 50 && p.health > target.health + 25 && this.pressure <= 0) {
                     ideal = math.lerp(sk.rush, ideal, Math.min(ideal, isShotgun ? 4 : 8));
                 }
                 const plan = this.plan;
@@ -4240,6 +4384,11 @@ class OfflineBot {
                     // (recon keeps going one way long enough to get around them)
                     this.strafeTimer = util.random(0.4, 1.4) * sk.strafePeriod * (recon ? 1.8 : 1);
                     this.strafeSign = -this.strafeSign;
+                    // ...leaning towards the nearest cover: a reload or a heal is then a short step away
+                    if (BATTLE.strafeToCover && this.fightCover && Math.random() < sk.counterplay * 0.7) {
+                        const toCover = v2.dot(v2.perp(dir), v2.sub(this.fightCover, p.pos));
+                        if (Math.abs(toCover) > 1) this.strafeSign = toCover > 0 ? 1 : -1;
+                    }
                     // now and then a dead stop between directions: a shooter leading us aims at empty air
                     if (BATTLE.stutter && Math.random() < sk.dodge * 0.6) {
                         this.stutterUntil = now + util.random(0.12, 0.28);
@@ -4282,6 +4431,19 @@ class OfflineBot {
                         strafe = v2.neg(strafe);
                     }
                 }
+                // strafing into a wall, tree or rock just pins us standing still against it: an easy target. Turn
+                // round while there's still room (if the other way is open)
+                if (BATTLE.wallStrafe && sk.spacing > 0 && v2.length(strafe) > 0.2) {
+                    const side = v2.normalizeSafe(strafe, v2.perp(dir));
+                    if (
+                        !this.isPathClear(p.pos, v2.add(p.pos, v2.mul(side, 2.5)))
+                        && this.isPathClear(p.pos, v2.sub(p.pos, v2.mul(side, 2.5)))
+                    ) {
+                        this.strafeSign = -this.strafeSign;
+                        this.strafeTimer = Math.max(this.strafeTimer, 0.5);
+                        strafe = v2.neg(strafe);
+                    }
+                }
                 if (this.battle.strafe !== 1) strafe = v2.mul(strafe, this.battle.strafe);
                 const approach = dist > ideal + 4 ? 1 : dist < ideal - 4 ? -0.8 : 0;
                 // keep a few steps from teammates: bunched up, one spray or grenade hits everyone
@@ -4313,7 +4475,8 @@ class OfflineBot {
                 if (healing) move = v2.mul(move, 0.5);
 
                 const aimedWell = v2.dot(this.aimDir, aim) > Math.cos(0.25);
-                if (dist < range * 0.9 && this.reactionTimer <= 0 && aimedWell && !healing) {
+                const holdFire = this.duck === "reload" && p.isReloading();
+                if (dist < range * 0.9 && this.reactionTimer <= 0 && aimedWell && !healing && !holdFire) {
                     this.shoot = true;
                     if (weapDef.fireMode !== "auto") {
                         // a tap while the gun is still cocking or being drawn is lost: wait for it to be ready
@@ -4379,7 +4542,24 @@ class OfflineBot {
             if (outsideZone) move = v2.add(v2.mul(move, 0.5), toZone);
         } else if (intent === "retreat" && target) {
             // break line of sight (cover if there is any, otherwise run, towards teammates/zone), heal once hidden
-            const away = v2.normalizeSafe(v2.sub(p.pos, target.pos), toZone);
+            let away = v2.normalizeSafe(v2.sub(p.pos, target.pos), toZone);
+            // away from all of them, the closest counting most: backing off from one straight into another is no
+            // retreat
+            if (BATTLE.retreatAll && sk.counterplay > 0) {
+                let sum = v2.create(0, 0);
+                for (const s of this.comms.sightingsFor(p.teamId)) {
+                    const e = s.enemy;
+                    if (e.dead || e.downed || now - s.time > 3) continue;
+                    const off = v2.sub(p.pos, s.pos);
+                    const d = v2.length(off);
+                    if (d > 35) continue;
+                    sum = v2.add(sum, v2.mul(v2.normalizeSafe(off, away), 1 / Math.max(d, 4)));
+                }
+                if (v2.length(sum) > 0.001) {
+                    const k = Math.min(1, sk.counterplay * 1.5);
+                    away = v2.normalizeSafe(v2.add(v2.mul(away, 1 - k), v2.mul(v2.normalizeSafe(sum, away), k)), away);
+                }
+            }
             const mate = this.medic ?? this.nearestTeammate();
             const toMate = mate && v2.distance(mate.pos, p.pos) > 6
                 ? v2.normalizeSafe(v2.sub(mate.pos, p.pos), away)
@@ -5667,8 +5847,98 @@ class OfflineBot {
         return true;
     }
 
+    /** How far we'll go for cover mid fight: a heal is worth a few more steps than a reload. */
+    duckReach(): number {
+        return this.duck === "heal" ? 13 : 9;
+    }
+
+    /** Other enemies on their feet seen close by lately (cover from the target alone is no use if they see us). */
+    otherThreats(): Vec2[] {
+        const p = this.player;
+        const now = this.comms.time;
+        const out: Vec2[] = [];
+        for (const s of this.comms.sightingsFor(p.teamId)) {
+            const e = s.enemy;
+            if (e === this.target || e.dead || e.downed || now - s.time > 3) continue;
+            if (v2.distance(s.pos, p.pos) > 30) continue;
+            out.push(s.pos);
+            if (out.length >= 3) break;
+        }
+        return out;
+    }
+
+    /**
+     * Mid fight: decide whether to step behind cover to reload or heal (and carry on doing so until it's done),
+     * rather than stand in the open for the slow parts of a fight.
+     */
+    updateDuck() {
+        const p = this.player;
+        const sk = this.skill;
+        const now = this.comms.time;
+        const t = this.target;
+        const w = p.weapons[p.curWeapIdx];
+        const gun = isUtilityGun(w.type) ? undefined : gunDef(w.type);
+        const reserve = gun && p.invManager.isValid(gun.ammo) ? p.invManager.get(gun.ammo) : 0;
+        const kits = (p.invManager.has("healthkit") ? 1 : 0) + (p.invManager.has("bandage") ? 1 : 0);
+        const inGas = this.game.gas.isInGas(p.pos);
+        const fighting = !!t && !t.dead && !t.downed && !this.retreating && !p.downed && !inGas;
+
+        if (this.duck) {
+            const healingNow = p.actionType === GameConfig.Action.UseItem;
+            const done = !fighting || now > this.duckUntil
+                || (this.duck === "reload" && (!gun || (!p.isReloading() && (w.ammo >= gun.maxClip || reserve <= 0))))
+                || (this.duck === "heal" && !healingNow && (p.health >= sk.healAt || !kits));
+            if (done) {
+                this.duck = undefined;
+                this.duckCheckAt = now + 1;
+            }
+            return;
+        }
+        if (!fighting || sk.coverUse <= 0 || now < this.duckCheckAt) return;
+        if (p.actionType === GameConfig.Action.UseItem || this.throwPlan) return;
+        const dist = v2.distance(p.pos, t!.pos);
+        if (dist <= 8) return;
+
+        let want: "reload" | "heal" | undefined;
+        // (only properly hurt: leaving the fight to top up a scratch hands them the numbers)
+        if (BATTLE.coverHeal && kits && p.health < Math.min(sk.healAt, 50) && !(this.duty?.kind === "patient" && this.medic)) {
+            want = "heal";
+        } else if (BATTLE.coverReload && gun && reserve > 0 && w.ammo < gun.maxClip) {
+            const other = GUN_SLOTS.some((s) =>
+                s !== p.curWeapIdx && p.weapons[s].ammo > 0 && gunDef(p.weapons[s].type)
+                && !isUtilityGun(p.weapons[s].type)
+            );
+            const empty = w.ammo <= 0 && !(sk.quickSwap && other);
+            // a few rounds left and cover right next to us: worth a reload there rather than run dry in the open
+            const low = this.targetVisible && w.ammo <= gun.maxClip * 0.3 && !!this.fightCover
+                && v2.distance(this.fightCover, p.pos) < 5;
+            if (empty || low || p.isReloading()) want = "reload";
+        }
+        if (!want) return;
+        // the level's habit: lower levels mostly stand there doing it in the open
+        if (Math.random() > sk.coverUse + this.battle.cover) {
+            this.duckCheckAt = now + 2.5;
+            return;
+        }
+        this.duck = want;
+        let cover = this.fightCover;
+        if (!cover || want === "heal") {
+            const c = this.findCover(t!.pos, this.otherThreats());
+            cover = c && v2.distance(c, p.pos) <= this.duckReach() ? c : undefined;
+        }
+        if (!cover) {
+            this.duck = undefined;
+            this.duckCheckAt = now + 1.5;
+            return;
+        }
+        this.fightCover = cover;
+        this.fightCoverTimer = 1;
+        const walk = v2.distance(cover, p.pos) / 5;
+        this.duckUntil = now + walk + (want === "heal" ? 7.5 : 3.5);
+    }
+
     /** Nearby reachable spot the threat can't see. */
-    findCover(threat: Vec2): Vec2 | undefined {
+    findCover(threat: Vec2, others: Vec2[] = []): Vec2 | undefined {
         const p = this.player;
         const gas = this.game.gas;
         const away = v2.normalizeSafe(v2.sub(p.pos, threat), v2.create(1, 0));
@@ -5681,7 +5951,7 @@ class OfflineBot {
                 const c = v2.add(p.pos, v2.mul(dir, r));
                 if (gas.isInGas(c)) break;
                 if (!this.isPathClear(p.pos, c)) break;
-                if (this.lineClear(threat, c)) continue;
+                if (this.lineClear(threat, c) || others.some((o) => this.lineClear(o, c))) continue;
                 // prefer close spots that don't take us towards the enemy
                 const score = r + (v2.dot(dir, away) < -0.2 ? 8 : 0);
                 if (score < bestScore) {
@@ -7414,7 +7684,7 @@ export class OfflineBotManager {
         }
     }
 
-    addBot(name: string, level = this.level) {
+    addBot(name: string, level = this.level, place?: { groupHash?: string; teamId?: number }) {
         const joinMsg = new net.JoinMsg();
         joinMsg.protocol = GameConfig.protocolVersion;
         joinMsg.name = name;
@@ -7434,11 +7704,18 @@ export class OfflineBotManager {
             {
                 userId: null,
                 findGameIp: "",
-                groupData: { autoFill: true, playerCount: 1, groupHashToJoin: "" },
+                groupData: {
+                    autoFill: true,
+                    playerCount: 1,
+                    groupHashToJoin: place?.groupHash ?? "",
+                    teamId: place?.teamId,
+                },
             },
             joinMsg,
         );
         if (!client?.player) return;
+        // joined a given group directly: hold its slot, like an auto-filled join does, so random bots see it as taken
+        if (place?.groupHash && client.player.group?.hash === place.groupHash) client.player.group.reservedSlots++;
 
         // nobody is listening on the other end, so skip serializing network updates for bots
         client.sendMsgs = () => {
@@ -7459,4 +7736,47 @@ export class OfflineBotManager {
             bot.update(dt);
         }
     }
+}
+
+/**
+ * Where the player's custom bots go: with the player, against them, or in their own numbered squads (bots sharing a
+ * number fight together, never with the player). Solo free-for-all has no sides, so it leaves them where they land.
+ */
+export function customPlacer(game: Game, human: Player | undefined) {
+    const pb = game.playerBarn;
+    const size = game.teamMode;
+    const faction = game.map.factionMode;
+    const room = (g: Group | undefined) => !!g && g.players.length < size;
+    const squads = new Map<number, Group>();
+    const squadSide = new Map<number, number>();
+    // the other side with the fewest players (faction modes)
+    const enemySide = () =>
+        pb.teams.filter((t) => t !== human?.team).sort((a, b) => a.players.length - b.players.length)[0]?.id;
+
+    return (team: number): { groupHash?: string; teamId?: number } | undefined => {
+        if (!team || !human || (!game.isTeamMode && !faction)) return undefined;
+        if (team === CUSTOM_TEAM.mine) {
+            if (game.isTeamMode && room(human.group)) return { groupHash: human.group!.hash, teamId: human.team?.id };
+            // our squad is full: in faction modes they still fight on our side
+            return faction ? { teamId: human.team?.id } : undefined;
+        }
+        if (team === CUSTOM_TEAM.enemy) {
+            if (faction) return { teamId: enemySide() };
+            // any other squad with room (it fills with random bots too), or a new one
+            let g = pb.groups.find((g) => g !== human.group && g.autoFill && room(g) && g.players.length > 0);
+            g ??= pb.addGroup(true);
+            return { groupHash: g.hash };
+        }
+        // a numbered squad: its own group (just the player's bots, no random fill), a new one each time it's full
+        // (in faction modes: whichever side is smaller when the squad's first bot joins, and the rest follow it)
+        if (faction && !squadSide.has(team)) squadSide.set(team, pb.getSmallestTeam().id);
+        const side = squadSide.get(team);
+        if (!game.isTeamMode) return { teamId: side };
+        let g = squads.get(team);
+        if (!room(g)) {
+            g = pb.addGroup(false);
+            squads.set(team, g);
+        }
+        return { groupHash: g!.hash, teamId: side };
+    };
 }

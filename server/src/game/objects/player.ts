@@ -149,9 +149,9 @@ export class PlayerBarn {
     ) {
         const result = this.getGroupAndTeam(joinData.groupData);
         const group = result?.group;
-        // solo 50v50 just chooses the smallest team everytime no matter what
+        // solo 50v50 just chooses the smallest team everytime no matter what (unless the join asks for a side)
         const team = this.game.map.factionMode && !this.game.isTeamMode
-            ? this.getSmallestTeam()
+            ? this.teamById(joinData.groupData.teamId) ?? this.getSmallestTeam()
             : result?.team;
 
         let pos: Vec2;
@@ -517,7 +517,9 @@ export class PlayerBarn {
         if (!this.game.isTeamMode) return undefined;
 
         let group = this.groupsByHash.get(groupData.groupHashToJoin);
-        let team = this.game.map.factionMode ? this.getSmallestTeam() : undefined;
+        let team = this.game.map.factionMode
+            ? this.teamById(groupData.teamId) ?? this.getSmallestTeam()
+            : undefined;
 
         if (!group && groupData.autoFill) {
             const groups = team ? team.getGroups() : this.groups;
@@ -549,6 +551,11 @@ export class PlayerBarn {
         }
 
         return { group, team };
+    }
+
+    /** A faction side by its id, if there is one. */
+    teamById(id: number | undefined): Team | undefined {
+        return id ? this.teams.find((t) => t.id === id) : undefined;
     }
 
     addGroup(autoFill: boolean) {
@@ -898,7 +905,8 @@ export class Player extends BaseGameObject {
 
     /**
      * "Buffed Roles": a commander (or the captain who took over) gets Indomitable Spirit while their team is
-     * 10 or more players behind the biggest other team, and loses it again once they've caught up a bit.
+     * 10 or more players behind the biggest other team, and keeps it until their team is the biggest one left
+     * (more living players than every other team; a tie isn't enough).
      */
     updateBuffedCommander(dt: number) {
         if (!this.buffedRoles || !this.game.map.factionMode) return;
@@ -914,7 +922,7 @@ export class Player extends BaseGameObject {
         if (!has && behind >= 10) {
             this.addPerk("lifeline", false, undefined, true);
             this.setDirty();
-        } else if (has?.isFromRole && behind < 8) {
+        } else if (has?.isFromRole && behind < 0) {
             this.removePerk("lifeline");
             this.setDirty();
         }
