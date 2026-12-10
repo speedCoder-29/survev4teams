@@ -205,6 +205,12 @@ const LEVEL_TABLE = {
     spacing: [0, 0.012, 0.066, 0.14, 0.23, 0.33, 0.412, 0.522, 0.628, 0.82],
     /** sideways zig-zag when rushing with melee */
     meleeZig: [0, 0, 0.008, 0.044, 0.095, 0.16, 0.205, 0.256, 0.304, 0.4],
+    /**
+     * 0..1, how well the bot keeps a melee swing on someone moving around it: how fast it turns to follow them
+     * up close, how far ahead it aims for where they'll be when the hit lands, and how quickly it corrects its
+     * aim. Beginners swing where you were; experts stay glued to you.
+     */
+    meleeTrack: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1],
     /** melee aim error (radians), drifting like the gun aim */
     meleeAimError: [2.2, 1.7, 1.3, 1, 0.79, 0.59, 0.47, 0.358, 0.259, 0.095],
     /** how far past its real reach the bot starts swinging (~1.1 is ideal: the hit lands a moment later) */
@@ -445,6 +451,16 @@ const PROMOTED_SQUAD_ROLE: Record<string, SquadRole> = {
 
 /** Roles marksmen go for first. */
 const HIGH_VALUE_ROLES = new Set(["leader", "captain", "medic", "last_man"]);
+
+/**
+ * Cobalt: the order a squad fills its classes in (a gun to lead, someone to heal, someone to soak, then range,
+ * explosives, speed), and how much a bot on its own likes each.
+ */
+const CLASS_ORDER = ["assault", "healer", "tank", "sniper", "demo", "scout"];
+const SOLO_CLASS_WEIGHT: Record<string, number> = { assault: 3, tank: 3, sniper: 2, scout: 2, demo: 2, healer: 1 };
+
+/** How far from a strobe its airstrike lands (three parallel bombing runs, 5 apart, about 40 long). */
+const STROBE_RAD = 20;
 
 /** An order from the commander to everyone on the team close enough to carry it out. */
 interface TeamOrder {
@@ -2157,6 +2173,10 @@ class OfflineBot {
     planSlop = v2.create(0, 0);
     /** planner: how far off our read of each enemy squad's strength is (lower strategy: further), by group */
     misreads = new Map<number, number>();
+    /** Savannah: when to next think about going after The Hunted */
+    huntCheckAt = 0;
+    /** Cobalt: when we'll be done looking at the class menu */
+    classAt?: number;
     /** potato mode: the enemy we last decided about, and whether we're playing the kill swap smartly on them */
     potatoFor?: Player;
     potatoSmart = false;
@@ -2284,6 +2304,11 @@ class OfflineBot {
     update(dt: number) {
         const p = this.player;
         if (p.dead || p.disconnected) return;
+        // Cobalt: everyone starts at the class menu, and nothing happens until a class is picked
+        if (this.game.map.perkMode && !p.role) {
+            this.pickClass();
+            return;
+        }
         if ((this.feelTimer -= dt) <= 0) {
             this.feelTimer = 0.25;
             this.feel();
@@ -2334,6 +2359,7 @@ class OfflineBot {
         this.hesitating = Math.random() < sk.hesitation;
         this.updateOutlook(dt);
         this.hearGunfire();
+        this.huntTheHunted();
         this.readCalls();
         if (sk.tactics && this.comms.plannerOf(p) === p && this.comms.time >= this.nextPlanAt) {
             // (lower strategy: slower to react to how things have changed)
@@ -4657,9 +4683,14 @@ class OfflineBot {
                 move = v2.add(v2.mul(dir, approach), zig);
 
                 // aim where they'll be when the hit lands, off by the level's (drifting) error
-                this.meleeAimAngle = math.lerp(Math.min(dt * 4, 1), this.meleeAimAngle, this.meleeAimGoal);
+                // (better tracking: the drift is corrected faster, and the lead is closer to where they'll really be)
+                this.meleeAimAngle = math.lerp(
+                    Math.min(dt * (2 + 8 * sk.meleeTrack), 1),
+                    this.meleeAimAngle,
+                    this.meleeAimGoal,
+                );
                 const hitDelay = attack?.damageTimes[0] ?? 0.1;
-                const hitPos = v2.add(target.pos, v2.mul(target.moveVel, hitDelay * sk.lead));
+                const hitPos = v2.add(target.pos, v2.mul(target.moveVel, hitDelay * sk.meleeTrack));
                 aim = v2.rotate(v2.normalizeSafe(v2.sub(hitPos, p.pos), dir), this.meleeAimAngle);
 
                 // lower levels misjudge the range and swing at air, leaving themselves open
@@ -4970,7 +5001,10 @@ class OfflineBot {
         // aim: look where we're going when not fighting; turn speed is limited by skill
         if (this.throwPlan) aim = v2.normalizeSafe(v2.sub(this.throwPlan.at, p.pos), this.aimDir);
         this.desiredAim = aim ?? (v2.length(this.moveDir) > 0 ? this.moveDir : this.aimDir);
-        const turn = (aim ? sk.turnSpeed : 8) * dt;
+        // swinging at someone close: turning to follow them around us is its own skill (see meleeTrack)
+        const meleeing = !!aim && p.curWeapIdx === WeaponSlot.Melee && !!this.target && !this.target.dead
+            && v2.distance(p.pos, this.target.pos) < 8;
+        const turn = (aim ? sk.turnSpeed * (meleeing ? 1 + 2 * sk.meleeTrack : 1) : 8) * dt;
         this.aimDir = rotateTowards(this.aimDir, this.desiredAim, turn);
         this.updateThrow(dt);
         this.updateSpecialShot();
@@ -5934,6 +5968,49 @@ class OfflineBot {
         return undefined;
     }
 
+    /**
+     * Cobalt: pick a class like a player at the menu (after a moment, not when the timer runs out). In a squad,
+     * fill what it's missing; on our own, go by what suits playing alone. Better strategy, better squads.
+     */
+    pickClass() {
+        const p = this.player;
+        const now = this.comms.time;
+        const choices = this.game.map.mapDef.gameMode.perkModeRoles ?? [];
+        if (!choices.length) return;
+        this.classAt ??= now + util.random(0.5, 3);
+        if (now < this.classAt) return;
+        let pick: string | undefined;
+        if (this.game.isTeamMode && Math.random() < 0.4 + 0.6 * this.skill.strategy) {
+            const taken = new Set(this.groupmates().map((m) => m.role));
+            pick = CLASS_ORDER.find((c) => choices.includes(c) && !taken.has(c));
+        }
+        if (!pick) {
+            const weighted = choices.map((type) => ({ type, weight: SOLO_CLASS_WEIGHT[type] ?? 1 }));
+            pick = util.weightedRandom(weighted).type;
+        }
+        p.roleSelect(pick);
+    }
+
+    /**
+     * Savannah: the kill leader becomes The Hunted, and everyone can see them on the map. A bot that's geared up
+     * and healthy goes after them (they're worth it, and we know where they are); one that isn't leaves them be.
+     */
+    huntTheHunted() {
+        const p = this.player;
+        const sk = this.skill;
+        if (!this.game.map.sniperMode || this.target || p.downed || p.role === "the_hunted") return;
+        const now = this.comms.time;
+        if (this.huntPos && now < this.huntUntil) return;
+        if (now < this.huntCheckAt) return;
+        this.huntCheckAt = now + 4;
+        const hunted = this.game.playerBarn.livingPlayers.find((o) => o.role === "the_hunted" && this.isHostile(o));
+        if (!hunted || hunted.downed) return;
+        const d = v2.distance(hunted.pos, p.pos);
+        if (d > 250 || this.deadly(hunted.pos)) return;
+        const ready = this.hasUsableGun() && p.health > 60 && this.readiness > 0.45;
+        if (ready && Math.random() < sk.strategy) this.setHunt(hunted.pos, 10);
+    }
+
     setHunt(pos: Vec2, seconds: number) {
         this.huntPos = v2.copy(pos);
         this.huntUntil = this.comms.time + seconds;
@@ -6292,6 +6369,43 @@ class OfflineBot {
                 const at = v2.add(p.pos, v2.mul(v2.normalizeSafe(v2.sub(target.pos, p.pos)), Math.min(dist * 0.4, 8)));
                 this.startThrow("smoke", at, 0);
                 return;
+            }
+        }
+
+        // snowballs (snow maps): little damage but they freeze whoever they hit for a moment. Good for
+        // stopping someone closing in, or pinning a runner. (They always fly their full distance, so it's all aim.)
+        if (has("snowball") && this.targetVisible && !target.downed && dist > 5 && dist < 22) {
+            const coming = v2.dot(target.moveVel, v2.normalizeSafe(v2.sub(p.pos, target.pos))) > 3;
+            if (Math.random() < sk.throwChance * (coming ? 3 : 1.5)) {
+                const lead = v2.add(target.pos, v2.mul(target.moveVel, (dist / 52) * sk.lead));
+                this.startThrow("snowball", lead, 0);
+                this.nextThrowAt = now + util.random(1.5, 3);
+                return;
+            }
+        }
+
+        // strobe (woods): calls three bombing runs on the spot a few seconds later. For an enemy squad dug in or
+        // busy, far enough off that it can't catch us or a teammate
+        if (has("strobe") && !this.retreating) {
+            const seenAt = this.lastSeenPos && now - this.lastThreatAt < 4 ? this.lastSeenPos : undefined;
+            const at = this.targetVisible ? target.pos : seenAt;
+            const ad = at ? v2.distance(p.pos, at) : 0;
+            if (at && ad > STROBE_RAD + 2 && ad < 34 && !this.deadly(at)) {
+                const still = v2.length(target.moveVel) < 2 || target.actionType !== GameConfig.Action.None
+                    || target.downed || !this.targetVisible;
+                let crowd = 0;
+                let friendly = false;
+                for (const other of this.game.playerBarn.livingPlayers) {
+                    const od = v2.distance(other.pos, at);
+                    if (other === p || od > STROBE_RAD + 6) continue;
+                    if (this.isHostile(other)) crowd++;
+                    else friendly = true;
+                }
+                const worth = (still ? 1 : 0.3) * (crowd >= 2 ? 2 : 1) * sk.strategy;
+                if (!friendly && Math.random() < sk.throwChance * 2 * worth) {
+                    this.startThrow("strobe", at, 0);
+                    return;
+                }
             }
         }
 
@@ -6895,6 +7009,11 @@ class OfflineBot {
         if (!this.skill.zoneAware) return undefined;
         for (const z of this.game.planeBarn.airstrikeZones) {
             if (z.durationTicker > 0 && v2.distance(pos, z.pos) < z.rad + margin) return z;
+        }
+        // a strobe on the ground (anyone's, ours too) calls bombing runs right on top of it
+        for (const proj of this.game.projectileBarn.projectiles) {
+            if (proj.dead || !proj.strobe) continue;
+            if (v2.distance(pos, proj.pos) < STROBE_RAD + margin) return { pos: proj.pos, rad: STROBE_RAD };
         }
         return undefined;
     }
