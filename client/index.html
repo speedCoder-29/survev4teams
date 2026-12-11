@@ -459,15 +459,19 @@
                                 <div id="ui-map-counter-faction">
                                     <span class="ui-players-alive-red js-ui-players-alive-red">0</span>:
                                     <span class="ui-players-alive-blue js-ui-players-alive-blue">0</span>:
-                                    <!-- <span class="ui-players-alive-green js-ui-players-alive-green">0</span>:
-                                    <span class="ui-players-alive-orange js-ui-players-alive-orange">0</span> -->
+                                    <!--
+                                        <span class="ui-players-alive-green js-ui-players-alive-green">0</span>:
+                                        <span class="ui-players-alive-orange js-ui-players-alive-orange">0</span>
+                                    -->
                                 </div>
-                                <!-- <div id="ui-leaderboard-alive-faction" class="mode-4-faction">
-                                    <span class="ui-players-alive-red js-ui-players-alive-red">0</span>
-                                    <span class="ui-players-alive-blue js-ui-players-alive-blue">0</span>
-                                    <span class="ui-players-alive-green js-ui-players-alive-green">0</span>
-                                    <span class="ui-players-alive-orange js-ui-players-alive-orange">0</span>
-                                </div> -->
+                                <!--
+                                    <div id="ui-leaderboard-alive-faction" class="mode-4-faction">
+                                        <span class="ui-players-alive-red js-ui-players-alive-red">0</span>
+                                        <span class="ui-players-alive-blue js-ui-players-alive-blue">0</span>
+                                        <span class="ui-players-alive-green js-ui-players-alive-green">0</span>
+                                        <span class="ui-players-alive-orange js-ui-players-alive-orange">0</span>
+                                    </div>
+                                -->
                                 <div id="ui-map-counter-multi-faction">
                                     <span class="ui-players-alive-red js-ui-players-alive-red">0</span>
                                     <span class="ui-players-alive-blue js-ui-players-alive-blue">0</span>
@@ -494,23 +498,26 @@
                 </div>
                 <div id="ui-leaderboard-wrapper">
                     <div id="ui-leaderboard" class="js-ui-hud-show">
+                        <!--
+                            This code enables another alive counter box beneath the normal one with all 4 factions
+                            in both faction modes
+                        -->
 
-                        <!--  This code enables another alive counter box beneath the normal one with all 4 factions
-                        in both faction modes  -->
-
-                        <!-- <div id="ui-leaderboard-alive">
-                            <span class="ui-players-alive js-ui-players-alive">0</span>
-                        </div>
-                        <div id="ui-leaderboard-alive-faction">
-                            <span class="ui-players-alive-red js-ui-players-alive-red">0</span>
-                            <span class="ui-players-alive-blue js-ui-players-alive-blue">0</span>
-                        </div>
-                        <div id="ui-leaderboard-alive-faction" class="mode-4-faction">
-                            <span class="ui-players-alive-red js-ui-players-alive-red">0</span>
-                            <span class="ui-players-alive-blue js-ui-players-alive-blue">0</span>
-                            <span class="ui-players-alive-green js-ui-players-alive-green">0</span>
-                            <span class="ui-players-alive-orange js-ui-players-alive-orange">0</span>
-                        </div> -->
+                        <!--
+                            <div id="ui-leaderboard-alive">
+                                <span class="ui-players-alive js-ui-players-alive">0</span>
+                            </div>
+                            <div id="ui-leaderboard-alive-faction">
+                                <span class="ui-players-alive-red js-ui-players-alive-red">0</span>
+                                <span class="ui-players-alive-blue js-ui-players-alive-blue">0</span>
+                            </div>
+                            <div id="ui-leaderboard-alive-faction" class="mode-4-faction">
+                                <span class="ui-players-alive-red js-ui-players-alive-red">0</span>
+                                <span class="ui-players-alive-blue js-ui-players-alive-blue">0</span>
+                                <span class="ui-players-alive-green js-ui-players-alive-green">0</span>
+                                <span class="ui-players-alive-orange js-ui-players-alive-orange">0</span>
+                            </div>
+                        -->
                         <div id="ui-leaderboard" class="js-ui-hud-show">
                             <div id="ui-leaderboard-alive">
                                 <span class="ui-players-alive js-ui-players-alive">0</span>
@@ -577,6 +584,12 @@
                         <div id="ui-interaction-press"></div>
                         <div id="ui-interaction-outer">
                             <div id="ui-interaction-description"></div>
+                        </div>
+                    </div>
+                    <div id="ui-carry-interaction">
+                        <div id="ui-carry-press"></div>
+                        <div id="ui-carry-outer">
+                            <div id="ui-carry-description"></div>
                         </div>
                     </div>
                 </div>
@@ -1191,13 +1204,22 @@
                                         data-l10n="index-play-squad"
                                     >Play Squad</a>
                                 </div>
-                                <label
-                                    id="buffed-roles-option"
-                                    title="Stronger promoted roles. Lone Survivr: all 7 perks. Commander: dual flare gun, plus Indomitable Spirit once the team falls 10+ players behind, kept until the team has the most players alive. Lieutenant: level 4 pack, Hollow-Points (rarely AP Rounds). Marksman: One in the Chamber or High-Velocity Rounds. Recon: One With Nature, dual P30L instead of dual G18C. Grenadier: Fabricate or Hyperfragmentation. Medic: level 4 pack, Combat Medic. Bugler: Endless Ammo. In bot matches this counts for the bots too."
-                                >
-                                    <input type="checkbox" id="buffed-roles-checkbox" />
-                                    <span>Buffed Roles</span>
-                                </label>
+                                <div id="role-options">
+                                    <label
+                                        id="buffed-roles-option"
+                                        title="Stronger promoted roles. Lone Survivr: all 7 perks. Commander: dual flare gun, plus Indomitable Spirit once the team falls 10+ players behind, kept until the team has the most players alive. Lieutenant: level 4 pack, Hollow-Points (rarely AP Rounds). Marksman: One in the Chamber or High-Velocity Rounds. Recon: One With Nature, dual P30L instead of dual G18C. Grenadier: Fabricate or Hyperfragmentation. Medic: level 4 pack, Combat Medic. Bugler: Endless Ammo. In bot matches this counts for the bots too."
+                                    >
+                                        <input type="checkbox" id="buffed-roles-checkbox" />
+                                        <span>Buffed Roles</span>
+                                    </label>
+                                    <label
+                                        id="paramedic-role-option"
+                                        title="Opt in to be your team's Paramedic in 50v50 and 25v25v25v25. Carry downed teammates to safety with G (they take no damage except bleeding and gas), and revived teammates get up with 50 health and 25 adrenaline. Your second slot is a P30L that can't be dropped; you have Windwalk."
+                                    >
+                                        <input type="checkbox" id="paramedic-role-checkbox" />
+                                        <span>Paramedic Role</span>
+                                    </label>
+                                </div>
                                 <div id="bot-match-options" title="Play against bots, runs entirely in your browser">
                                     <div class="bot-match-title">Play vs Bots</div>
                                     <select
@@ -2207,9 +2229,9 @@
                     </div>
                     <div class="modal-body">
                         <div class="custom-bots-help">
-                            Name your own bots and pick a level and team for each one. They join every bot match
-                            first and random bots fill the rest. Bots with the same squad number spawn together. Teams
-                            only count in duo, squad and faction matches.
+                            Name your own bots and pick a level and team for each one. They join every bot match first
+                            and random bots fill the rest. Bots with the same squad number spawn together. Teams only
+                            count in duo, squad and faction matches.
                         </div>
                         <label class="custom-bots-toggle">
                             <input type="checkbox" id="custom-bots-on" />
@@ -2224,7 +2246,11 @@
                                 placeholder="Name (or several: Ann, Bob, Cat)"
                             />
                             <select id="custom-bot-level" title="Level for the bots you add"></select>
-                            <select id="custom-bot-team" class="custom-bot-team" title="Team for the bots you add"></select>
+                            <select
+                                id="custom-bot-team"
+                                class="custom-bot-team"
+                                title="Team for the bots you add"
+                            ></select>
                             <a class="btn-green btn-darken" id="btn-custom-bot-add">Add</a>
                         </div>
                         <div id="custom-bots-error" class="custom-bots-error"></div>

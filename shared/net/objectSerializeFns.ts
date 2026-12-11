@@ -106,6 +106,11 @@ export interface ObjectsFullData {
             type: string;
             droppable: boolean;
         }>;
+
+        /** paramedic carrying a downed teammate */
+        isCarrying: boolean;
+        /** id of the paramedic carrying this (downed) player, 0 if nobody is */
+        carriedById: number;
     };
     [ObjectType.Obstacle]: {
         healthT: number;
@@ -261,6 +266,13 @@ export const ObjectSerializeFns: {
                     s.writeBoolean(perk.droppable);
                 });
             }
+
+            s.writeBoolean(data.isCarrying);
+            const carried = data.carriedById !== 0;
+            s.writeBoolean(carried);
+            if (carried) {
+                s.writeUint16(data.carriedById);
+            }
         },
         /* STRIP_FROM_PROD_CLIENT:END */
         deserializePart: (s, data) => {
@@ -326,6 +338,9 @@ export const ObjectSerializeFns: {
                     };
                 });
             }
+
+            data.isCarrying = s.readBoolean();
+            data.carriedById = s.readBoolean() ? s.readUint16() : 0;
         },
     },
     [ObjectType.Obstacle]: {

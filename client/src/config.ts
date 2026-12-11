@@ -138,6 +138,7 @@ const defaultConfig = {
 
     /** stronger promoted roles (for the bots too in offline matches) */
     buffedRoles: false,
+    paramedicRole: false,
 
     loadout: loadout.defaultLoadout(),
     perkModeRole: "",

@@ -63,6 +63,8 @@ export interface RoleDef {
     hiddenPerks?: string[];
     buffedBackpack?: string;
     buffedWeapons?: Partial<Record<number, BasicRoleWeapon>>;
+    /** only handed to players who turned this role on from the home page */
+    optIn?: boolean;
     mapIndicator?: MapIndicatorDef;
     visorImg?: {
         baseSprite: string;
@@ -280,6 +282,35 @@ export const RoleDefs: Record<string, RoleDef> = {
                 painkiller: 4,
                 soda: 15,
                 smoke: 6,
+            },
+        }),
+    },
+    /**
+     * Opt-in role ("Paramedic Role" on the home page). Carries downed teammates out of the fight:
+     * next to a downed teammate they can Revive or Carry (the Carry key, G by default).
+     */
+    paramedic: {
+        type: "role",
+        announce: true,
+        optIn: true,
+        killFeed: { assign: true },
+        sound: { assign: "medic_assigned_01" },
+        perks: ["trauma_care", "windwalk"],
+        defaultItems: createDefaultItems({
+            weapons: [
+                // the primary slot is left alone: whatever they carry, or free to pick something up
+                { type: "", ammo: 0 },
+                { type: "p30l_paramedic", ammo: 15, fillInv: true },
+                { type: "", ammo: 0 },
+                { type: "", ammo: 0 },
+            ],
+            backpack: "backpack03",
+            helmet: "helmet04_paramedic",
+            chest: "chest03",
+            inventory: {
+                "4xscope": 1,
+                bandage: 15,
+                healthkit: 2,
             },
         }),
     },

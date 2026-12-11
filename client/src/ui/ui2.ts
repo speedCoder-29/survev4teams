@@ -784,6 +784,8 @@ export class UiManager2 {
             if (
                 activePlayer.m_action.type == Action.None
                 && (!activePlayer.m_netData.m_downed || canSelfRevive)
+                && !activePlayer.m_netData.m_isCarrying
+                && !activePlayer.m_netData.m_carriedById
             ) {
                 const ourTeamId = playerBarn.getPlayerInfo(activePlayer.__id).teamId;
                 const players = playerBarn.playerPool.m_getPool();
@@ -798,6 +800,7 @@ export class UiManager2 {
                             && player.m_netData.m_downed
                             && !player.m_netData.m_dead
                             && player.m_action.type != Action.Revive
+                            && !player.m_netData.m_carriedById
                         ) {
                             const dist = v2.length(
                                 v2.sub(player.m_netData.m_pos, activePlayer.m_netData.m_pos),
@@ -844,6 +847,8 @@ export class UiManager2 {
         );
         state.interaction.key = this.getInteractionKey(interactionType);
         state.interaction.usable = interactionUsable && !spectating;
+
+        this.updateCarryPrompt(activePlayer, playerBarn, spectating, state.touch);
 
         function updateAnimationWidth(item: { ticker: number; width: number }, duration: number) {
             if (device.mobile) {
@@ -1722,6 +1727,75 @@ export class UiManager2 {
             return bind.toString();
         }
         return "<Unbound>";
+    }
+
+    carryDom = {
+        div: domElemById("ui-carry-interaction"),
+        key: domElemById("ui-carry-press"),
+        text: domElemById("ui-carry-description"),
+    };
+    carryPromptCache = { visible: false, text: "", key: "" };
+
+    /**
+     * Paramedic carry prompt. Shown beside the normal interaction prompt so a
+     * paramedic next to a downed teammate sees both "Revive" and "Carry".
+     */
+    updateCarryPrompt(
+        activePlayer: Player,
+        playerBarn: PlayerBarn,
+        spectating: boolean,
+        touch: boolean,
+    ) {
+        let text = "";
+        const net = activePlayer.m_netData;
+        if (!spectating && !net.m_dead && !net.m_downed && net.m_role == "paramedic") {
+            if (net.m_isCarrying) {
+                text = this.localization.translate("game-put-down") || "Put Down";
+            } else if (activePlayer.m_action.type == Action.None) {
+                const ourTeamId = playerBarn.getPlayerInfo(activePlayer.__id).teamId;
+                const players = playerBarn.playerPool.m_getPool();
+                for (let i = 0; i < players.length; i++) {
+                    const player = players[i];
+                    if (
+                        player.active
+                        && player.__id != activePlayer.__id
+                        && player.m_netData.m_downed
+                        && !player.m_netData.m_dead
+                        && !player.m_netData.m_carriedById
+                        && player.m_action.type != Action.Revive
+                        && playerBarn.getPlayerInfo(player.__id).teamId == ourTeamId
+                        && util.sameLayer(player.layer, activePlayer.layer)
+                        && v2.distance(player.m_netData.m_pos, net.m_pos)
+                            < GameConfig.player.reviveRange
+                    ) {
+                        text = this.localization.translate("game-carry") || "Carry";
+                        break;
+                    }
+                }
+            }
+        }
+
+        const visible = text != "";
+        const bind = this.inputBinds.getBind(Input.Carry);
+        const key = touch ? "" : bind ? bind.toString() : "<Unbound>";
+        const cache = this.carryPromptCache;
+        if (!this.carryDom.div) return;
+        if (cache.visible != visible) {
+            cache.visible = visible;
+            this.carryDom.div.style.display = visible ? "flex" : "none";
+        }
+        if (cache.text != text) {
+            cache.text = text;
+            this.carryDom.text.innerHTML = text;
+        }
+        if (cache.key != key) {
+            cache.key = key;
+            this.carryDom.key.innerHTML = key;
+            this.carryDom.key.style.backgroundImage = touch ? "url('img/gui/tap.svg')" : "none";
+            this.carryDom.key.className = key.length > 1
+                ? "ui-interaction-small"
+                : "ui-interaction-large";
+        }
     }
 }
 

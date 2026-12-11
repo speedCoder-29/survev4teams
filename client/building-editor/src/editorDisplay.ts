@@ -227,6 +227,8 @@ export class EditorDisplay {
             scale: 1,
             role: "",
             perks: [],
+            isCarrying: false,
+            carriedById: 0,
             pos: pos,
             dir: v2.create(0, -1),
         };

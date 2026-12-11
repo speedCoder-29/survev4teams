@@ -69,7 +69,8 @@ img {
     }
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     #ui-center {
         pointer-events: all;
@@ -248,7 +249,8 @@ img {
     padding: 10px 15px;
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     #ui-game-menu {
         height: initial;
@@ -271,7 +273,8 @@ img {
     position: relative;
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     #ui-game-menu p {
         bottom: 0px;
@@ -807,7 +810,8 @@ img {
     top: 16px;
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     #ui-reload-button-container {
         left: 162px;
@@ -830,7 +834,8 @@ img {
     width: 32px;
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     #ui-reload-button {
         background-position: 4px 3px;
@@ -871,7 +876,8 @@ img {
     width: 42px;
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     #ui-emote-button {
         background-size: 20px;
@@ -917,7 +923,8 @@ img {
     }
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     .ui-slider-container > .slider-text {
         margin-bottom: 0px;
@@ -932,7 +939,8 @@ img {
     }
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     .ui-slider-container > .slider::-webkit-slider-thumb {
         width: 24px;
@@ -940,7 +948,8 @@ img {
     }
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     .ui-slider-container > .slider::-moz-range-thumb {
         width: 24px;
@@ -971,7 +980,8 @@ img {
     }
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     #ui-stats-logo {
         background-size: 124px;
@@ -988,7 +998,8 @@ img {
     display: inline-block;
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     .ui-scope {
         display: flex;
@@ -2142,6 +2153,41 @@ img {
     text-align: center;
 }
 
+/* Paramedic carry prompt, sits just under the interaction prompt */
+#ui-carry-interaction {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    margin-top: 10px;
+    white-space: nowrap;
+}
+
+#ui-carry-press {
+    background: rgba(0, 0, 0, 0.4);
+    background-size: 80%;
+    background-position: center;
+    background-repeat: no-repeat;
+    border-radius: 5px;
+    font-weight: 700;
+    margin-left: -24px;
+    text-align: center;
+}
+
+#ui-carry-outer {
+    background: rgba(0, 0, 0, 0.4);
+    border-radius: 5px;
+    margin-left: 10px;
+    padding: 0px 15px;
+    height: 48px;
+}
+
+#ui-carry-outer #ui-carry-description {
+    margin-top: 10px;
+    font-size: 24px;
+    text-align: center;
+}
+
 /* *
  * ui-bottom-left
  */
@@ -2607,7 +2653,8 @@ img {
     }
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     #ui-perk-message-wrapper {
         bottom: 78px;
@@ -2692,10 +2739,7 @@ img {
 }
 
 /* second row, above the first */
-#ui-perk-4,
-#ui-perk-5,
-#ui-perk-6,
-#ui-perk-7 {
+#ui-perk-4, #ui-perk-5, #ui-perk-6, #ui-perk-7 {
     bottom: 72px;
 }
 #ui-perk-4 {
@@ -2885,7 +2929,8 @@ img {
     z-index: 2;
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     .ui-ability-cooldown {
         font-size: 20px;
@@ -3069,7 +3114,8 @@ img {
     }
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     #ui-stats-contents-inner {
         margin-top: 0px;
@@ -3500,7 +3546,8 @@ span.ui-stats-header-value {
     display: none;
 }
 
-@media (max-width: 850px), (max-width: 900px) and (min-resolution: 3dppx),
+@media (max-width: 850px),
+    (max-width: 900px) and (min-resolution: 3dppx),
     (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) {
     * {
         -webkit-touch-callout: none;
@@ -4504,6 +4551,29 @@ span.ui-stats-header-value {
         text-align: center;
     }
 
+    #ui-carry-interaction {
+        margin-top: 8px;
+    }
+
+    #ui-carry-press {
+        margin-left: -20px;
+        font-size: 34px;
+        width: 44px;
+        height: 44px;
+        background-size: 36px;
+    }
+
+    #ui-carry-outer {
+        margin-left: 6px;
+        padding: 0px 6px;
+        height: 28px;
+    }
+
+    #ui-carry-outer #ui-carry-description {
+        margin-top: 5px;
+        font-size: 16px;
+    }
+
     /* *
      * ui-bottom-center-0
      */
@@ -4807,10 +4877,7 @@ span.ui-stats-header-value {
         right: 60px;
     }
 
-    #ui-perk-4,
-    #ui-perk-5,
-    #ui-perk-6,
-    #ui-perk-7 {
+    #ui-perk-4, #ui-perk-5, #ui-perk-6, #ui-perk-7 {
         bottom: 32px;
     }
 

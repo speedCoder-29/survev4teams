@@ -179,6 +179,8 @@ export class UiManager {
     // Touch specific buttons
     interactionElems = $("#ui-interaction-press, #ui-interaction");
     interactionTouched = false;
+    carryElems = $("#ui-carry-press, #ui-carry-interaction");
+    carryTouched = false;
 
     reloadElems = $("#ui-current-clip, #ui-remaining-ammo, #ui-reload-button-container");
 
@@ -398,6 +400,12 @@ export class UiManager {
             this.interactionTouched = true;
         });
 
+        this.carryElems.css("pointer-events", "auto");
+        this.carryElems.on("touchstart", (e) => {
+            e.stopPropagation();
+            this.carryTouched = true;
+        });
+
         this.reloadElems.css("pointer-events", "auto");
         this.reloadElems.on("touchstart", (e) => {
             e.stopPropagation();
@@ -586,6 +594,7 @@ export class UiManager {
         this.specNextButton.off("click");
         this.specPrevButton.off("click");
         this.interactionElems.off("touchstart");
+        this.carryElems.off("touchstart");
         this.reloadElems.off("touchstart");
         this.weapSwitches.off("mousedown");
         $("#ui-game").off("mousemove");

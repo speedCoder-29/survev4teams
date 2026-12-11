@@ -196,6 +196,7 @@ export class Game {
                 joinMessage.isMobile = device.mobile || window.mobile!;
                 joinMessage.bot = false;
                 joinMessage.buffedRoles = !!this.m_config.get("buffedRoles");
+                joinMessage.paramedicRole = !!this.m_config.get("paramedicRole");
                 joinMessage.loadout = this.m_config.get("loadout")!;
                 this.m_sendMessage(net.MsgType.Join, joinMessage, 8192);
             };
@@ -608,6 +609,7 @@ export class Game {
                 Input.EquipPrevScope,
                 Input.EquipNextScope,
                 Input.StowWeapons,
+                Input.Carry,
             ];
             for (let i = 0; i < checkInputs.length; i++) {
                 const input = checkInputs[i];
@@ -652,6 +654,9 @@ export class Game {
             if (this.m_uiManager.interactionTouched) {
                 inputMsg.addInput(Input.Interact);
                 inputMsg.addInput(Input.Cancel);
+            }
+            if (this.m_uiManager.carryTouched) {
+                inputMsg.addInput(Input.Carry);
             }
 
             // Process 'use' actions trigger from the ui
@@ -754,6 +759,7 @@ export class Game {
 
         this.m_uiManager.reloadTouched = false;
         this.m_uiManager.interactionTouched = false;
+        this.m_uiManager.carryTouched = false;
         this.m_uiManager.swapWeapSlots = false;
         this.m_uiManager.roleSelected = "";
 

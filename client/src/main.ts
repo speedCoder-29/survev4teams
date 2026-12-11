@@ -24,19 +24,20 @@ import { InputHandler } from "./input.ts";
 import { InputBinds, InputBindUi } from "./inputBinds.ts";
 import { BALANCED_BOT_LEVEL, BOT_MATCH_MODES, defaultBotsFor, LAG_WARNING_BOTS } from "./offline/offlineModes.ts";
 import {
+    cleanCustomBots,
+    cleanLevelCounts,
     CUSTOM_SQUADS,
     CUSTOM_TEAM,
     type CustomBot,
-    cleanCustomBots,
-    cleanLevelCounts,
-    MAX_LEVEL_BOX_BOTS,
     makeOfflineUrl,
+    MAX_LEVEL_BOX_BOTS,
 } from "./offline/workerConnection.ts";
 import { PingTest } from "./pingTest.ts";
 import { proxy } from "./proxy.ts";
 import { ResourceManager } from "./resources.ts";
 import { SDK } from "./sdk/sdk.ts";
 import { OFFLINE_MODES, SiteInfo } from "./siteInfo.ts";
+import { initGithubChangelog } from "./ui/githubChangelog.ts";
 import { LoadoutMenu } from "./ui/loadoutMenu.ts";
 import { Localization } from "./ui/localization.ts";
 import Menu from "./ui/menu.ts";
@@ -44,7 +45,6 @@ import { MenuModal } from "./ui/menuModal.ts";
 import { LoadoutDisplay } from "./ui/opponentDisplay.ts";
 import { Pass } from "./ui/pass.ts";
 import { ProfileUi } from "./ui/profileUi.ts";
-import { initGithubChangelog } from "./ui/githubChangelog.ts";
 import { TeamMenu } from "./ui/teamMenu.ts";
 import { loadStaticDomImages } from "./ui/ui2.ts";
 
@@ -203,6 +203,11 @@ export class Application {
             buffedRoles.on("change", () => {
                 this.config.set("buffedRoles", buffedRoles.prop("checked"));
             });
+            const paramedicRole = $<HTMLInputElement>("#paramedic-role-checkbox");
+            paramedicRole.prop("checked", !!this.config.get("paramedicRole"));
+            paramedicRole.on("change", () => {
+                this.config.set("paramedicRole", paramedicRole.prop("checked"));
+            });
             this.playOfflineBtn.on("click", () => {
                 if (this.quickPlayPendingModeIdx !== -1) return;
                 this.errorMessage = "";
@@ -210,7 +215,12 @@ export class Application {
                 this.setConfigFromDOM();
                 this.refreshUi();
                 const mode = BOT_MATCH_MODES[this.config.get("botModeIdx")!] ?? BOT_MATCH_MODES[0];
-                this.launchOfflineGame(mode.teamMode, mode.mapName, this.getBotCount(mode.mapName, mode.teamMode), true);
+                this.launchOfflineGame(
+                    mode.teamMode,
+                    mode.mapName,
+                    this.getBotCount(mode.mapName, mode.teamMode),
+                    true,
+                );
             });
 
             this.serverSelect.on("change", () => {
@@ -826,7 +836,14 @@ export class Application {
         const onToggle = $<HTMLInputElement>("#custom-bots-on");
         const maxBots = 400;
 
-        const LEVEL_NAMES: Record<number, string> = { 1: "Beginner", 3: "Casual", 5: "Average", 7: "Skilled", 9: "Expert", 10: "Hardest" };
+        const LEVEL_NAMES: Record<number, string> = {
+            1: "Beginner",
+            3: "Casual",
+            5: "Average",
+            7: "Skilled",
+            9: "Expert",
+            10: "Hardest",
+        };
         const levelOptions = (select: JQuery<HTMLSelectElement>, value: number) => {
             select.empty();
             select.append($("<option>").val("0").text("Match level"));
@@ -980,7 +997,9 @@ export class Application {
             const counts = cleanLevelCounts([]);
             const oldCount = this.config.get("botCount")!;
             const oldLevel = this.config.get("botLevel")!;
-            if (oldCount > 0 && oldLevel >= 1 && oldLevel <= 10) counts[oldLevel - 1] = Math.min(oldCount, MAX_LEVEL_BOX_BOTS);
+            if (oldCount > 0 && oldLevel >= 1 && oldLevel <= 10) {
+                counts[oldLevel - 1] = Math.min(oldCount, MAX_LEVEL_BOX_BOTS);
+            }
             this.config.set("botLevelCounts", counts);
         }
 

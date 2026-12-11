@@ -307,6 +307,8 @@ export class Player implements AbstractObject {
         m_actionItem: string;
         m_scale: number;
         m_role: string;
+        m_isCarrying: boolean;
+        m_carriedById: number;
         m_perks: Array<{
             type: string;
             droppable: boolean;
@@ -341,6 +343,8 @@ export class Player implements AbstractObject {
     m_visualDirOld = v2.create(0, 0);
     posInterpTicker = 0;
     dirInterpolationTicker = 0;
+    // paramedic currently carrying this (downed) player, resolved each frame
+    m_carrier: Player | null = null;
     layer = 0;
     isLoadoutAvatar = false;
     playActionStartSfx = true;
@@ -461,6 +465,8 @@ export class Player implements AbstractObject {
             m_actionItem: "",
             m_scale: 1,
             m_role: "",
+            m_isCarrying: false,
+            m_carriedById: 0,
             m_perks: [],
         };
 
@@ -522,7 +528,9 @@ export class Player implements AbstractObject {
             this.m_netData.m_backpack = data.backpack;
             this.m_netData.m_helmet = data.helmet;
             this.m_netData.m_chest = data.chest;
-            this.m_netData.m_activeWeapon = data.activeWeapon;
+            // A paramedic carrying a teammate has both hands busy, so draw
+            // them empty-handed whatever weapon is equipped.
+            this.m_netData.m_activeWeapon = data.isCarrying ? "fists" : data.activeWeapon;
             this.m_netData.m_layer = data.layer;
             this.m_netData.m_dead = data.dead;
             this.m_netData.m_downed = data.downed;
@@ -544,6 +552,8 @@ export class Player implements AbstractObject {
             this.m_netData.m_actionItem = data.actionItem;
             this.m_netData.m_scale = data.scale;
             this.m_netData.m_role = data.role;
+            this.m_netData.m_isCarrying = data.isCarrying;
+            this.m_netData.m_carriedById = data.carriedById;
 
             if (!!isNew || !perksEqual(this.m_netData.m_perks, data.perks)) {
                 this.perksDirty = true;
@@ -819,6 +829,12 @@ export class Player implements AbstractObject {
             this.m_visualPos = v2.copy(this.m_pos);
             this.m_visualDir = v2.copy(this.m_dir);
         }
+
+        const carrier = this.m_netData.m_carriedById
+            ? playerBarn.getPlayerById(this.m_netData.m_carriedById)
+            : null;
+        this.m_carrier = carrier && !carrier.m_netData.m_dead ? carrier : null;
+        this.followCarrier();
 
         // Ease radius transitions
         if (!math.eqAbs(this.m_rad, this.m_bodyRad)) {
@@ -1325,7 +1341,25 @@ export class Player implements AbstractObject {
         this.isNew = false;
     }
 
+    /**
+     * A carried player is drawn on top of their paramedic, slightly forward
+     * and turned across their body, so it reads as being held. The server
+     * keeps the real position on the carrier; this only smooths visuals.
+     */
+    followCarrier() {
+        const carrier = this.m_carrier;
+        if (!carrier) return;
+        // bodyContainer.rotation already accounts for local mouse rotation
+        const rot = carrier.bodyContainer.rotation;
+        const fwd = v2.create(Math.cos(rot), -Math.sin(rot));
+        this.m_visualPos = v2.add(carrier.m_visualPos, v2.mul(fwd, carrier.m_rad * 0.4));
+        this.m_visualDir = v2.rotate(fwd, -1);
+        this.bodyContainer.rotation = rot + 1;
+    }
+
     render(camera: Camera, debug: DebugRendererOpts) {
+        // Carriers may update after us in the same frame, so resync here
+        this.followCarrier();
         const screenPos = camera.m_pointToScreen(this.m_visualPos);
         const screenScale = camera.m_pixels(1);
         this.container.position.set(screenPos.x, screenPos.y);
@@ -1456,6 +1490,18 @@ export class Player implements AbstractObject {
         this.renderLayer = renderLayer;
         this.renderZOrd = renderZOrd;
         this.renderZIdx = renderZIdx;
+
+        // Draw a carried player directly above their carrier
+        const carrier = this.m_carrier;
+        if (carrier) {
+            this.renderLayer = carrier.renderLayer;
+            this.renderZOrd = carrier.renderZOrd;
+            this.renderZIdx = carrier.__id
+                + 262144
+                + (carrier.__id == activePlayer.__id ? 65536 : 0)
+                + (carrier.m_rad > 1 ? 131072 : 0)
+                + 0.5;
+        }
     }
 
     updateVisuals(playerBarn: PlayerBarn, map: Map) {

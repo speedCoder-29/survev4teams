@@ -241,6 +241,12 @@ const mapDef: PartialMapDef = {
                     circleIdx: 0,
                     wait: 74,
                 },
+                {
+                    // only goes to players who turned on "Paramedic Role"
+                    role: "paramedic",
+                    circleIdx: 0,
+                    wait: 78,
+                },
             ],
         },
         bagSizes: {},

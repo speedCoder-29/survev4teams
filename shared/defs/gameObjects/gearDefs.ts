@@ -866,6 +866,24 @@ const SkinDefs = {
             rot: 0.5 * Math.PI,
         },
     }),
+    helmet04_paramedic: defineSkin("helmet04", {
+        name: "Paramedic Helmet",
+        noDrop: true,
+        skinImg: {
+            baseTint: 0xffffff,
+            baseTintRed: 0xffffff,
+            baseTintBlue: 0xffffff,
+            baseTintGreen: 0xffffff,
+            baseTintOrange: 0xffffff,
+            baseSprite: "player-helmet-paramedic.img",
+            spriteScale: 0.3,
+        },
+        lootImg: {
+            sprite: "player-helmet-paramedic.img",
+            scale: 0.3,
+            rot: 0.5 * Math.PI,
+        },
+    }),
     helmet04_last_man_red: defineSkin("helmet04", {
         name: "Lone Survivr Helmet",
         noDrop: true,

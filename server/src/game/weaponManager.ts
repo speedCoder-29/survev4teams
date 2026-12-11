@@ -314,7 +314,10 @@ export class WeaponManager {
 
         const itemDef = GameObjectDefs.typeToDef(this.activeWeapon);
 
-        switch (itemDef.type) {
+        // a paramedic carrying someone has both hands full: no shooting, swinging or throwing
+        const handsFull = !!player.carryTarget;
+
+        switch (handsFull ? undefined : itemDef.type) {
             case "gun": {
                 this.gunUpdate(dt);
                 break;
@@ -490,6 +493,7 @@ export class WeaponManager {
      * Try to schedule a reload action if all conditions are met
      */
     tryReload() {
+        if (this.player.carryTarget) return;
         if (
             this.player.actionType === GameConfig.Action.Reload
             || this.player.actionType === GameConfig.Action.ReloadAlt
@@ -1125,6 +1129,8 @@ export class WeaponManager {
             if (playerCol.__type !== ObjectType.Player) continue;
             if (playerCol.__id === this.player.__id || playerCol.dead) continue;
             if (!util.sameLayer(playerCol.layer, this.player.layer)) continue;
+            // carried players can't be hit (or shield their paramedic)
+            if (playerCol.carriedBy) continue;
 
             const res = coldet.intersectCircleCircle(
                 meleeCol.pos,

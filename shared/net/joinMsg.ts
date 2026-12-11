@@ -9,6 +9,8 @@ export class JoinMsg implements AbstractMsg {
     bot = false;
     /** home page setting: get the stronger Lone Survivr perks when promoted */
     buffedRoles = false;
+    /** "Paramedic Role" on the home page: may be promoted to paramedic */
+    paramedicRole = false;
     loadout = {
         outfit: "",
         melee: "",
@@ -28,6 +30,7 @@ export class JoinMsg implements AbstractMsg {
         s.writeBoolean(this.isMobile);
         s.writeBoolean(this.bot);
         s.writeBoolean(this.buffedRoles);
+        s.writeBoolean(this.paramedicRole);
 
         s.writeGameType(this.loadout.outfit);
         s.writeGameType(this.loadout.melee);
@@ -48,6 +51,7 @@ export class JoinMsg implements AbstractMsg {
         this.isMobile = s.readBoolean();
         this.bot = s.readBoolean();
         this.buffedRoles = s.readBoolean();
+        this.paramedicRole = s.readBoolean();
 
         this.loadout.outfit = s.readGameType();
         this.loadout.melee = s.readGameType();

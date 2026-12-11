@@ -91,6 +91,8 @@ export enum Input {
     Fullscreen,
     HideUI,
     TeamPingSingle,
+    /** paramedic: pick up / put down a downed teammate */
+    Carry,
     Count,
 }
 
@@ -113,7 +115,7 @@ export enum MapId {
 export enum Plane {
     Airdrop,
     Airstrike,
-    AirstrikeMega
+    AirstrikeMega,
 }
 
 export enum WeaponSlot {
@@ -160,7 +162,7 @@ export const GameConfig = {
     // the protocol we originated from was 78
     // remember to bump this every time a serialization function is changed
     // or a definition item added, removed or moved
-    protocolVersion: 1032,
+    protocolVersion: 1033,
     Action,
     Anim,
     DamageType,
@@ -326,7 +328,7 @@ export const GameConfig = {
         fallOff: 1.25,
     },
     groupColors: [0xffff00, 0xff00ff, 0xffff, 0xff5400],
-    teamColors: [0xcc0000, 0x7eff, 0x00a90e, 0xFFA500], //faction colors
+    teamColors: [0xcc0000, 0x7eff, 0x00a90e, 0xFFA500], // faction colors
     bullet: {
         maxReflect: 3,
         reflectDistDecay: 1.5,

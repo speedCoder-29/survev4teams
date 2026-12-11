@@ -281,6 +281,12 @@ const mapDef: PartialMapDef = {
                     circleIdx: 0,
                     wait: 74,
                 },
+                {
+                    // only goes to players who turned on "Paramedic Role"
+                    role: "paramedic",
+                    circleIdx: 0,
+                    wait: 78,
+                },
             ],
         },
         bagSizes: {},
@@ -289,12 +295,12 @@ const mapDef: PartialMapDef = {
     },
     lootTable: {
         tier_outfit_crate: [
-            { name: "outfitVerde", count: 1, weight: 1},
-            { name: "outfitWoodland", count: 1, weight: 3},
-            { name: "outfitCamo", count: 1, weight: 3},
-            { name: "outfitKhaki", count: 1, weight: 3},
-            { name: "outfitKeyLime", count: 1, weight: 3},
-            { name: "outfitGhillie", count: 1, weight: 0.01},
+            { name: "outfitVerde", count: 1, weight: 1 },
+            { name: "outfitWoodland", count: 1, weight: 3 },
+            { name: "outfitCamo", count: 1, weight: 3 },
+            { name: "outfitKhaki", count: 1, weight: 3 },
+            { name: "outfitKeyLime", count: 1, weight: 3 },
+            { name: "outfitGhillie", count: 1, weight: 0.01 },
         ],
         tier_airdrop_throwables: [
             { name: "frag", count: 2, weight: 1 },
@@ -577,7 +583,7 @@ const mapDef: PartialMapDef = {
             { name: "", count: 1, weight: 10 },
             { name: "outfitGalaxy", count: 1, weight: 4 },
             { name: "outfitHeaven", count: 1, weight: 4 },
-            { name: "outfitGhillie", count: 1, weight: 0.5, },
+            { name: "outfitGhillie", count: 1, weight: 0.5 },
         ],
         tier_mf_airdrop_scopes: [
             { name: "", count: 1, weight: 12 },
@@ -615,13 +621,13 @@ const mapDef: PartialMapDef = {
             { name: "tier_airdrop_rare", count: 1, weight: 1 },
         ],
         tier_faction_fortress_melee: [
-            { name: "tier_katanas", count: 1, weight: 4},
-            { name: "fireaxe", count: 1, weight: 20},
-            { name: "naginata", count: 1, weight: 1},
-            { name: "sledgehammer", count: 1, weight: 0.1},
+            { name: "tier_katanas", count: 1, weight: 4 },
+            { name: "fireaxe", count: 1, weight: 20 },
+            { name: "naginata", count: 1, weight: 1 },
+            { name: "sledgehammer", count: 1, weight: 0.1 },
         ],
         tier_potato_helmet: [
-            { name: "helmet03_potato", count: 1, weight: 1},
+            { name: "helmet03_potato", count: 1, weight: 1 },
         ],
     },
     mapGen: {
@@ -629,7 +635,7 @@ const mapDef: PartialMapDef = {
             baseWidth: 512,
             baseHeight: 512,
             scale: { small: 1.5, large: 1.5 },
-            extension: 250, //112
+            extension: 250, // 112
             shoreInset: 48,
             grassInset: 18,
             rivers: {
@@ -654,17 +660,17 @@ const mapDef: PartialMapDef = {
             },
         },
         places: [
-            { 
-                name: "Lakeside", 
-                pos: v2.create(0.51, 0.5) 
+            {
+                name: "Lakeside",
+                pos: v2.create(0.51, 0.5),
             },
             {
                 name: "Fowl Forest",
                 pos: v2.create(0.84, 0.18),
             },
-            { 
-                name: "Tarkhany", 
-                pos: v2.create(0.21, 0.79) 
+            {
+                name: "Tarkhany",
+                pos: v2.create(0.21, 0.79),
             },
             {
                 name: "Ytyk-Kyuyol",
@@ -797,7 +803,7 @@ const mapDef: PartialMapDef = {
                 stone_03: "stone_03f",
                 tree_01: "tree_08f",
                 tree_07: "tree_08f",
-                crate_19: "crate_19f"
+                crate_19: "crate_19f",
             },
         ],
         importantSpawns: [

@@ -198,6 +198,7 @@ export class PlayerBarn {
             joinData.quests,
         );
         player.buffedRoles = joinMsg.buffedRoles;
+        player.paramedicRole = joinMsg.paramedicRole;
 
         this.activatePlayer(player, group, team);
         player.setLoadout(
@@ -311,6 +312,11 @@ export class PlayerBarn {
             }
         }
 
+        // paramedics carry their patient along once everyone has moved
+        for (let i = 0; i < this.players.length; i++) {
+            this.players[i].updateCarry();
+        }
+
         // doing this after updates ensures that gameover msgs sent are always accurate
         // if this was done in netsync, players could die while waiting for the next netsync call
         // then the gameover msgs would be inaccurate since theyre based on the current alive count
@@ -327,9 +333,12 @@ export class PlayerBarn {
                 this.scheduledRoles.splice(i, 1);
 
                 const fullAliveContext = this.game.modeManager.getAlivePlayersContext();
+                // opt-in roles (paramedic) only go to players who turned them on
+                const optIn = !!GameObjectDefs.typeToDefSafe(scheduledRole.role)
+                    && GameObjectDefs.typeToDef(scheduledRole.role, "role").optIn;
                 for (let i = 0; i < fullAliveContext.length; i++) {
                     const promotablePlayers = fullAliveContext[i].filter(
-                        (p) => !p.disconnected && !p.downed && !p.role,
+                        (p) => !p.disconnected && !p.downed && !p.role && (!optIn || p.wantsRole(scheduledRole.role)),
                     );
                     if (promotablePlayers.length == 0) continue;
 
@@ -836,6 +845,20 @@ export class Player extends BaseGameObject {
     playerBeingRevived: Player | undefined;
     revivedBy: Player | undefined;
 
+    /** the downed teammate this paramedic is carrying */
+    carryTarget: Player | undefined;
+    /** the paramedic carrying this downed player */
+    carriedBy: Player | undefined;
+
+    // sent to clients so they can draw the carried player in the paramedic's arms
+    get isCarrying(): boolean {
+        return !!this.carryTarget;
+    }
+
+    get carriedById(): number {
+        return this.carriedBy?.__id ?? 0;
+    }
+
     animType: Anim = GameConfig.Anim.None;
     animSeq = 0;
     private _animTicker = 0;
@@ -926,6 +949,11 @@ export class Player extends BaseGameObject {
             this.removePerk("lifeline");
             this.setDirty();
         }
+    }
+
+    /** for opt-in roles: did this player turn the role on from the home page */
+    wantsRole(role: string): boolean {
+        return role === "paramedic" && this.paramedicRole;
     }
 
     promoteToRole(role: string) {
@@ -1363,6 +1391,8 @@ export class Player extends BaseGameObject {
     isMobile: boolean;
     /** picked the stronger Lone Survivr on the home page */
     buffedRoles = false;
+    /** "Paramedic Role" on the home page: may be promoted to paramedic */
+    paramedicRole = false;
 
     bot: boolean;
 
@@ -1789,7 +1819,13 @@ export class Player extends BaseGameObject {
                         target.downed = false;
                         target.downedBy = undefined;
                         target.downedDamageTicker = 0;
-                        target.health = GameConfig.player.reviveHealth;
+                        // paramedics (Trauma Care) get people back up in better shape
+                        if (this.hasPerk("trauma_care")) {
+                            target.health = PerkProperties.trauma_care.reviveHealth;
+                            target.boost = math.min(100, target.boost + PerkProperties.trauma_care.reviveBoost);
+                        } else {
+                            target.health = GameConfig.player.reviveHealth;
+                        }
 
                         // checks 2 conditions in one, player has pan AND has it selected
                         if (target.weapons[target.curWeapIdx].type === "pan") {
@@ -2478,6 +2514,14 @@ export class Player extends BaseGameObject {
         if (this.debug.godMode) return;
         if (this._health < 0) this._health = 0;
         if (this.dead) return;
+        // being carried by a paramedic: only bleeding out and the gas still hurt
+        if (
+            this.carriedBy
+            && params.damageType !== GameConfig.DamageType.Bleeding
+            && params.damageType !== GameConfig.DamageType.Gas
+        ) {
+            return;
+        }
         if (this.downed && this.downedDamageTicker > 0) return;
         // cobalt players on role picker menu
         if (this.game.map.perkMode && !this.role) return;
@@ -3222,6 +3266,7 @@ export class Player extends BaseGameObject {
 
         if (!this.game.isTeamMode) return undefined; // no revives in solos
         if (this.downed) return undefined; // can't revive players while downed
+        if (this.carryTarget) return undefined; // hands full: put them down first
 
         const nearbyDownedTeammates = this.game.grid
             .intersectCollider(
@@ -3233,7 +3278,9 @@ export class Player extends BaseGameObject {
                     && obj.teamId == this.teamId
                     && obj.downed
                     // can't revive someone already being revived or self reviving (medic)
-                    && obj.actionType != GameConfig.Action.Revive,
+                    && obj.actionType != GameConfig.Action.Revive
+                    // or someone a paramedic is carrying
+                    && !obj.carriedBy,
             );
 
         let playerToRevive: Player | undefined;
@@ -3250,6 +3297,105 @@ export class Player extends BaseGameObject {
         }
 
         return playerToRevive;
+    }
+
+    //
+    // Paramedic carrying
+    //
+
+    canCarry(): boolean {
+        return this.role === "paramedic" && !this.dead && !this.downed && !this.disconnected;
+    }
+
+    /** the closest downed teammate that nobody is reviving or carrying, if this player can carry them */
+    getPlayerToCarry(): Player | undefined {
+        if (!this.canCarry() || this.carryTarget) return undefined;
+        if (this.actionType !== GameConfig.Action.None) return undefined;
+
+        let best: Player | undefined;
+        let bestDist = Number.MAX_VALUE;
+        const nearby = this.game.grid.intersectCollider(
+            collider.createCircle(this.pos, GameConfig.player.reviveRange),
+        );
+        for (const obj of nearby) {
+            if (obj.__type !== ObjectType.Player || obj === this) continue;
+            if (obj.teamId !== this.teamId || !obj.downed || obj.dead) continue;
+            if (obj.carriedBy) continue;
+            // can't be carried while someone is reviving them (or they're reviving themselves)
+            if (obj.actionType === GameConfig.Action.Revive || obj.isBeingRevived()) continue;
+            if (!util.sameLayer(this.layer, obj.layer)) continue;
+            const dist = v2.distance(this.pos, obj.pos);
+            if (dist <= GameConfig.player.reviveRange && dist < bestDist) {
+                best = obj;
+                bestDist = dist;
+            }
+        }
+        return best;
+    }
+
+    startCarry(target: Player) {
+        // both hands go to the patient
+        this.cancelAction();
+        if (this.weaponManager.cookingThrowable) {
+            this.weaponManager.throwThrowable(true);
+        }
+        target.cancelAction();
+
+        this.carryTarget = target;
+        target.carriedBy = this;
+        target.moveLeft =
+            target.moveRight =
+            target.moveUp =
+            target.moveDown =
+                false;
+        target.touchMoveActive = false;
+        target.shootHold = target.shootStart = false;
+
+        this.syncCarried();
+        this.setDirty();
+        target.setDirty();
+    }
+
+    /** put them down right where the paramedic stands (under/over them), never in front, so never in a wall */
+    stopCarry() {
+        const target = this.carryTarget;
+        if (!target) return;
+        this.syncCarried();
+        this.carryTarget = undefined;
+        target.carriedBy = undefined;
+        this.setDirty();
+        target.setDirty();
+    }
+
+    /** keeps the carried player in the paramedic's arms; runs after every player has moved this tick */
+    updateCarry() {
+        const target = this.carryTarget;
+        if (target) {
+            if (!this.canCarry() || target.dead || !target.downed || target.destroyed) {
+                this.stopCarry();
+            } else {
+                this.syncCarried();
+            }
+        }
+        // the paramedic left the game or was removed
+        if (this.carriedBy && (this.carriedBy.destroyed || this.carriedBy.carryTarget !== this)) {
+            this.carriedBy = undefined;
+            this.setDirty();
+        }
+    }
+
+    private syncCarried() {
+        const target = this.carryTarget;
+        if (!target) return;
+        v2.set(target.pos, this.pos);
+        // lying across the paramedic's arms
+        target.dir = v2.rotate(this.dir, -1);
+        if (target.layer !== this.layer) {
+            target.layer = this.layer;
+            target.setDirty();
+        }
+        this.game.grid.updateObject(target);
+        target.setPartDirty();
     }
 
     revive(playerToRevive: Player | undefined) {
@@ -3321,6 +3467,7 @@ export class Player extends BaseGameObject {
             || this.actionType == GameConfig.Action.UseItem
             || this.actionType == GameConfig.Action.Revive
             || this.weaponManager.cookingThrowable
+            || this.carryTarget
         ) {
             return;
         }
@@ -3371,6 +3518,7 @@ export class Player extends BaseGameObject {
             this.actionType == GameConfig.Action.UseItem
             || this.actionType == GameConfig.Action.Revive
             || this.weaponManager.cookingThrowable
+            || this.carryTarget
         ) {
             return;
         }
@@ -3422,6 +3570,8 @@ export class Player extends BaseGameObject {
     handleInput(msg: net.InputMsg): void {
         if (this.dead) return;
         if (this.game.map.perkMode && !this.role) return;
+        // carried by a paramedic: can't move, turn, act or wriggle free
+        if (this.carriedBy) return;
 
         this.dirNew = v2.normalizeSafe(msg.toMouseDir);
 
@@ -3547,6 +3697,15 @@ export class Player extends BaseGameObject {
                 case GameConfig.Input.Revive: {
                     const playerToRevive = this.getPlayerToRevive();
                     this.revive(playerToRevive);
+                    break;
+                }
+                case GameConfig.Input.Carry: {
+                    if (this.carryTarget) {
+                        this.stopCarry();
+                    } else {
+                        const playerToCarry = this.getPlayerToCarry();
+                        if (playerToCarry) this.startCarry(playerToCarry);
+                    }
                     break;
                 }
                 case GameConfig.Input.Loot: {

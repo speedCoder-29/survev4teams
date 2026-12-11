@@ -456,6 +456,8 @@ export class Bullet {
                         && (util.sameLayer(obj.layer, this.layer) || 2 & obj.layer)
                         && (obj.__id !== this.playerId || this.damageSelf)
                         && obj.__id !== this.reflectObjId
+                        // someone being carried can't soak up the shots meant for their paramedic
+                        && !obj.carriedBy
                     )
                 ) {
                     continue;

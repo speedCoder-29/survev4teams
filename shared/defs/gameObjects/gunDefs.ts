@@ -3869,11 +3869,11 @@ export const BaseDefs: Record<string, GunDef> = {
         },
         sound: {
             shoot: "bugle_01",
-            shootTeam: { 
-                [FactionTeam.Red]: "bugle_01", 
-                [FactionTeam.Blue]: "bugle_02", 
-                [FactionTeam.Green]: "bugle_01", 
-                [FactionTeam.Orange]: "bugle_02" 
+            shootTeam: {
+                [FactionTeam.Red]: "bugle_01",
+                [FactionTeam.Blue]: "bugle_02",
+                [FactionTeam.Green]: "bugle_01",
+                [FactionTeam.Orange]: "bugle_02",
             },
             shootAlt: "bugle_03",
             reload: "",
@@ -3905,6 +3905,16 @@ const SkinDefs: Record<string, GunDef> = {
             sprite: "gun-awc-02.img",
         },
     }),
+    // the paramedic's sidearm: a normal P30L that can't be dropped, swapped away or dual wielded
+    p30l_paramedic: (() => {
+        const def = defineGunSkin("p30l", {
+            name: "P30L",
+            noDrop: true,
+            noPotatoSwap: true,
+        });
+        delete def.dualWieldType;
+        return def;
+    })(),
 };
 
 export const GunDefs: Record<string, GunDef> = { ...BaseDefs, ...SkinDefs };
