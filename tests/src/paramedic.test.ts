@@ -42,7 +42,7 @@ test("Paramedic carries, protects and puts down a downed teammate", () => {
     const { game, paramedic, patient } = setup();
 
     press(paramedic, GameConfig.Input.Carry);
-    expect(paramedic.carryTarget).toBeSamePlayer(patient);
+    expect(paramedic.carryTargets).toEqual([patient]);
     expect(patient.carriedBy).toBeSamePlayer(paramedic);
 
     // carried players only take bleed-out (and gas) damage
@@ -54,10 +54,6 @@ test("Paramedic carries, protects and puts down a downed teammate", () => {
         dir: v2.randomUnit(),
     });
     expect(patient.health).toBe(hp);
-
-    // can't revive with your hands full
-    press(paramedic, GameConfig.Input.Revive);
-    expect(paramedic.playerBeingRevived).toBeUndefined();
 
     // walk at full speed and the patient comes along
     const start = v2.copy(paramedic.pos);
@@ -74,7 +70,7 @@ test("Paramedic carries, protects and puts down a downed teammate", () => {
 
     // put down exactly where the paramedic stands
     press(paramedic, GameConfig.Input.Carry);
-    expect(paramedic.carryTarget).toBeUndefined();
+    expect(paramedic.carryTargets).toHaveLength(0);
     expect(patient.carriedBy).toBeUndefined();
     expect(v2.distance(patient.pos, paramedic.pos)).toBeLessThan(0.001);
 });
@@ -87,7 +83,7 @@ test("Can't carry a teammate who is being revived", () => {
     expect(reviver.playerBeingRevived).toBeSamePlayer(patient);
 
     press(paramedic, GameConfig.Input.Carry);
-    expect(paramedic.carryTarget).toBeUndefined();
+    expect(paramedic.carryTargets).toHaveLength(0);
 });
 
 test("Trauma Care revive gives 50 health and 25 adrenaline", () => {
@@ -119,5 +115,71 @@ test("Paramedic going down drops the patient", () => {
     });
     game.step(0.1);
     expect(patient.carriedBy).toBeUndefined();
-    expect(paramedic.carryTarget).toBeUndefined();
+    expect(paramedic.carryTargets).toHaveLength(0);
+});
+
+function knockDown(player: { damage: (p: any) => void; downed: boolean }) {
+    player.damage({
+        amount: 999,
+        damageType: GameConfig.DamageType.Airdrop,
+        dir: v2.randomUnit(),
+    });
+    expect(player.downed).toBeTruthy();
+}
+
+test("Paramedic can carry two patients, but not three", () => {
+    const { game, paramedic, patient } = setup();
+    const second = game.playerBarn.addTestPlayer({ team: paramedic.team! });
+    const third = game.playerBarn.addTestPlayer({ team: paramedic.team! });
+    // keeps the team alive so the downs don't turn into kills
+    game.playerBarn.addTestPlayer({ team: paramedic.team! });
+    knockDown(second);
+    knockDown(third);
+
+    press(paramedic, GameConfig.Input.Carry);
+    press(paramedic, GameConfig.Input.Carry);
+    expect(paramedic.carryTargets).toHaveLength(2);
+    expect(paramedic.carryTargets[0].carrySlot).toBe(0);
+    expect(paramedic.carryTargets[1].carrySlot).toBe(1);
+    const left = [patient, second, third].find((p) => !p.carriedBy)!;
+    expect(left).toBeDefined();
+
+    // arms full: the next press puts both down instead of grabbing the third
+    press(paramedic, GameConfig.Input.Carry);
+    expect(paramedic.carryTargets).toHaveLength(0);
+    expect(patient.carriedBy).toBeUndefined();
+    expect(second.carriedBy).toBeUndefined();
+    expect(third.carriedBy).toBeUndefined();
+});
+
+test("Paramedic can revive a patient while carrying them", () => {
+    const { game, paramedic, patient } = setup();
+    const second = game.playerBarn.addTestPlayer({ team: paramedic.team! });
+    game.playerBarn.addTestPlayer({ team: paramedic.team! });
+    knockDown(second);
+
+    press(paramedic, GameConfig.Input.Carry);
+    press(paramedic, GameConfig.Input.Carry);
+    expect(paramedic.carryTargets).toHaveLength(2);
+
+    press(paramedic, GameConfig.Input.Revive);
+    const revived = paramedic.playerBeingRevived!;
+    expect(paramedic.carryTargets).toContain(revived);
+
+    game.step(reviveDur);
+    expect(revived.downed).toBeFalsy();
+    expect(revived.health).toBeGreaterThanOrEqual(50);
+    // they get set down on their feet, the other patient stays in the paramedic's arms
+    expect(revived.carriedBy).toBeUndefined();
+    expect(paramedic.carryTargets).toHaveLength(1);
+    expect(paramedic.carryTargets[0].carrySlot).toBe(0);
+});
+
+test("Others can't revive a patient someone else is carrying", () => {
+    const { game, paramedic } = setup();
+    const other = game.playerBarn.addTestPlayer({ team: paramedic.team! });
+
+    press(paramedic, GameConfig.Input.Carry);
+    press(other, GameConfig.Input.Revive);
+    expect(other.playerBeingRevived).toBeUndefined();
 });

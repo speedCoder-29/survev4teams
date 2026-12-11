@@ -315,7 +315,7 @@ export class WeaponManager {
         const itemDef = GameObjectDefs.typeToDef(this.activeWeapon);
 
         // a paramedic carrying someone has both hands full: no shooting, swinging or throwing
-        const handsFull = !!player.carryTarget;
+        const handsFull = player.carryTargets.length > 0;
 
         switch (handsFull ? undefined : itemDef.type) {
             case "gun": {
@@ -493,7 +493,7 @@ export class WeaponManager {
      * Try to schedule a reload action if all conditions are met
      */
     tryReload() {
-        if (this.player.carryTarget) return;
+        if (this.player.carryTargets.length) return;
         if (
             this.player.actionType === GameConfig.Action.Reload
             || this.player.actionType === GameConfig.Action.ReloadAlt

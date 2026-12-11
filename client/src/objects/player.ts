@@ -309,6 +309,7 @@ export class Player implements AbstractObject {
         m_role: string;
         m_isCarrying: boolean;
         m_carriedById: number;
+        m_carrySlot: number;
         m_perks: Array<{
             type: string;
             droppable: boolean;
@@ -467,6 +468,7 @@ export class Player implements AbstractObject {
             m_role: "",
             m_isCarrying: false,
             m_carriedById: 0,
+            m_carrySlot: 0,
             m_perks: [],
         };
 
@@ -554,6 +556,7 @@ export class Player implements AbstractObject {
             this.m_netData.m_role = data.role;
             this.m_netData.m_isCarrying = data.isCarrying;
             this.m_netData.m_carriedById = data.carriedById;
+            this.m_netData.m_carrySlot = data.carrySlot;
 
             if (!!isNew || !perksEqual(this.m_netData.m_perks, data.perks)) {
                 this.perksDirty = true;
@@ -1352,9 +1355,15 @@ export class Player implements AbstractObject {
         // bodyContainer.rotation already accounts for local mouse rotation
         const rot = carrier.bodyContainer.rotation;
         const fwd = v2.create(Math.cos(rot), -Math.sin(rot));
-        this.m_visualPos = v2.add(carrier.m_visualPos, v2.mul(fwd, carrier.m_rad * 0.4));
-        this.m_visualDir = v2.rotate(fwd, -1);
-        this.bodyContainer.rotation = rot + 1;
+        // a paramedic can hold two patients: first on the right arm, second on the left
+        const side = this.m_netData.m_carrySlot == 1 ? 1 : -1;
+        const offset = v2.add(
+            v2.mul(fwd, carrier.m_rad * 0.4),
+            v2.mul(v2.perp(fwd), side * carrier.m_rad * 0.3),
+        );
+        this.m_visualPos = v2.add(carrier.m_visualPos, offset);
+        this.m_visualDir = v2.rotate(fwd, side);
+        this.bodyContainer.rotation = rot - side;
     }
 
     render(camera: Camera, debug: DebugRendererOpts) {
@@ -1500,7 +1509,8 @@ export class Player implements AbstractObject {
                 + 262144
                 + (carrier.__id == activePlayer.__id ? 65536 : 0)
                 + (carrier.m_rad > 1 ? 131072 : 0)
-                + 0.5;
+                + 0.5
+                + this.m_netData.m_carrySlot * 0.25;
         }
     }
 
@@ -1536,40 +1546,22 @@ export class Player implements AbstractObject {
             this.updateFrozenImage = false;
         }
 
-        if (map.factionMode && !outfitDef.ghillie) {
+        // 25v25v25v25 maps also set factionMode, so both modes share this branch
+        if ((map.factionMode || map.multiFactionMode) && !outfitDef.ghillie) {
             const playerInfo = playerBarn.getPlayerInfo(this.__id);
             const teamId = playerInfo.teamId;
 
+            // red, blue, green, orange. Potato patches are coloured in the art
+            // itself; the normal ones are grey and tinted with the team colour.
             const teamSprites = map.potatoMode
-                ? ["player-patch-01po.img", "player-patch-02po.img"]
+                ? [
+                    "player-patch-01po.img",
+                    "player-patch-02po.img",
+                    "player-patch-03po.img",
+                    "player-patch-04po.img",
+                ]
                 : ["player-patch-01.img", "player-patch-02.img", "player-patch-03.img", "player-patch-04.img"];
 
-            const teamIdx = (teamId - 1) % teamSprites.length;
-            const sprite = teamSprites[teamIdx];
-            const rot = math.oriToRad(3) + Math.PI * 0.5;
-
-            this.patchSprite.texture = PIXI.Texture.from(sprite);
-            this.patchSprite.rotation = rot;
-            this.patchSprite.scale.set(0.25, 0.25);
-            this.patchSprite.visible = true;
-
-            if (map.potatoMode) {
-                this.patchSprite.tint = 0xffffff;
-            } else {
-                const tint = GameConfig.teamColors[teamIdx];
-                this.patchSprite.tint = tint;
-            }
-        } else if (map.multiFactionMode && !outfitDef.ghillie) {
-            const playerInfo = playerBarn.getPlayerInfo(this.__id);
-            const teamId = playerInfo.teamId;
-
-            const teamSprites = [
-                "player-patch-01.img",
-                "player-patch-02.img",
-                "player-patch-01.img",
-                "player-patch-02.img",
-            ];
-            // red. blue, green, orange
             const teamIdx = (teamId - 1) % teamSprites.length;
             const sprite = teamSprites[teamIdx];
             const rot = math.oriToRad(3) + Math.PI * 0.5;

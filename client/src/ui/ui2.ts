@@ -50,6 +50,9 @@ const WeaponSlotToBind = {
     [GameConfig.WeaponSlot.Throwable]: Input.EquipThrowable,
 };
 
+/** how many downed teammates a paramedic can carry at once (matches the server) */
+const MAX_CARRY = 2;
+
 function domElemById(id: string) {
     return document.getElementById(id)!;
 }
@@ -784,7 +787,6 @@ export class UiManager2 {
             if (
                 activePlayer.m_action.type == Action.None
                 && (!activePlayer.m_netData.m_downed || canSelfRevive)
-                && !activePlayer.m_netData.m_isCarrying
                 && !activePlayer.m_netData.m_carriedById
             ) {
                 const ourTeamId = playerBarn.getPlayerInfo(activePlayer.__id).teamId;
@@ -800,7 +802,9 @@ export class UiManager2 {
                             && player.m_netData.m_downed
                             && !player.m_netData.m_dead
                             && player.m_action.type != Action.Revive
-                            && !player.m_netData.m_carriedById
+                            // your own patients can be revived while you carry them
+                            && (!player.m_netData.m_carriedById
+                                || player.m_netData.m_carriedById == activePlayer.__id)
                         ) {
                             const dist = v2.length(
                                 v2.sub(player.m_netData.m_pos, activePlayer.m_netData.m_pos),
@@ -1749,29 +1753,36 @@ export class UiManager2 {
         let text = "";
         const net = activePlayer.m_netData;
         if (!spectating && !net.m_dead && !net.m_downed && net.m_role == "paramedic") {
-            if (net.m_isCarrying) {
-                text = this.localization.translate("game-put-down") || "Put Down";
-            } else if (activePlayer.m_action.type == Action.None) {
-                const ourTeamId = playerBarn.getPlayerInfo(activePlayer.__id).teamId;
-                const players = playerBarn.playerPool.m_getPool();
-                for (let i = 0; i < players.length; i++) {
-                    const player = players[i];
-                    if (
-                        player.active
-                        && player.__id != activePlayer.__id
-                        && player.m_netData.m_downed
-                        && !player.m_netData.m_dead
-                        && !player.m_netData.m_carriedById
-                        && player.m_action.type != Action.Revive
-                        && playerBarn.getPlayerInfo(player.__id).teamId == ourTeamId
-                        && util.sameLayer(player.layer, activePlayer.layer)
-                        && v2.distance(player.m_netData.m_pos, net.m_pos)
-                            < GameConfig.player.reviveRange
-                    ) {
-                        text = this.localization.translate("game-carry") || "Carry";
-                        break;
-                    }
+            // mirrors the server: pick up another patient if there's room and someone
+            // in reach, otherwise put everyone down
+            const ourTeamId = playerBarn.getPlayerInfo(activePlayer.__id).teamId;
+            const players = playerBarn.playerPool.m_getPool();
+            let carried = 0;
+            let canPickUp = false;
+            for (let i = 0; i < players.length; i++) {
+                const player = players[i];
+                if (!player.active || player.__id == activePlayer.__id) continue;
+                if (player.m_netData.m_carriedById == activePlayer.__id) {
+                    carried++;
+                } else if (
+                    !canPickUp
+                    && activePlayer.m_action.type == Action.None
+                    && player.m_netData.m_downed
+                    && !player.m_netData.m_dead
+                    && !player.m_netData.m_carriedById
+                    && player.m_action.type != Action.Revive
+                    && playerBarn.getPlayerInfo(player.__id).teamId == ourTeamId
+                    && util.sameLayer(player.layer, activePlayer.layer)
+                    && v2.distance(player.m_netData.m_pos, net.m_pos)
+                        < GameConfig.player.reviveRange
+                ) {
+                    canPickUp = true;
                 }
+            }
+            if (canPickUp && carried < MAX_CARRY) {
+                text = this.localization.translate("game-carry") || "Carry";
+            } else if (carried > 0 || net.m_isCarrying) {
+                text = this.localization.translate("game-put-down") || "Put Down";
             }
         }
 

@@ -845,18 +845,25 @@ export class Player extends BaseGameObject {
     playerBeingRevived: Player | undefined;
     revivedBy: Player | undefined;
 
-    /** the downed teammate this paramedic is carrying */
-    carryTarget: Player | undefined;
+    /** the downed teammates this paramedic is carrying, oldest first (at most MAX_CARRY) */
+    carryTargets: Player[] = [];
     /** the paramedic carrying this downed player */
     carriedBy: Player | undefined;
 
+    static readonly MAX_CARRY = 2;
+
     // sent to clients so they can draw the carried player in the paramedic's arms
     get isCarrying(): boolean {
-        return !!this.carryTarget;
+        return this.carryTargets.length > 0;
     }
 
     get carriedById(): number {
         return this.carriedBy?.__id ?? 0;
+    }
+
+    /** which arm this player is held in (0 or 1), so clients don't draw two patients on top of each other */
+    get carrySlot(): number {
+        return this.carriedBy ? Math.max(0, this.carriedBy.carryTargets.indexOf(this)) : 0;
     }
 
     animType: Anim = GameConfig.Anim.None;
@@ -3266,7 +3273,6 @@ export class Player extends BaseGameObject {
 
         if (!this.game.isTeamMode) return undefined; // no revives in solos
         if (this.downed) return undefined; // can't revive players while downed
-        if (this.carryTarget) return undefined; // hands full: put them down first
 
         const nearbyDownedTeammates = this.game.grid
             .intersectCollider(
@@ -3279,8 +3285,8 @@ export class Player extends BaseGameObject {
                     && obj.downed
                     // can't revive someone already being revived or self reviving (medic)
                     && obj.actionType != GameConfig.Action.Revive
-                    // or someone a paramedic is carrying
-                    && !obj.carriedBy,
+                    // or someone another paramedic is carrying (your own patients are fine)
+                    && (!obj.carriedBy || obj.carriedBy === this),
             );
 
         let playerToRevive: Player | undefined;
@@ -3309,7 +3315,7 @@ export class Player extends BaseGameObject {
 
     /** the closest downed teammate that nobody is reviving or carrying, if this player can carry them */
     getPlayerToCarry(): Player | undefined {
-        if (!this.canCarry() || this.carryTarget) return undefined;
+        if (!this.canCarry() || this.carryTargets.length >= Player.MAX_CARRY) return undefined;
         if (this.actionType !== GameConfig.Action.None) return undefined;
 
         let best: Player | undefined;
@@ -3334,14 +3340,15 @@ export class Player extends BaseGameObject {
     }
 
     startCarry(target: Player) {
-        // both hands go to the patient
+        if (this.carryTargets.includes(target) || this.carryTargets.length >= Player.MAX_CARRY) return;
+        // hands go to the patients
         this.cancelAction();
         if (this.weaponManager.cookingThrowable) {
             this.weaponManager.throwThrowable(true);
         }
         target.cancelAction();
 
-        this.carryTarget = target;
+        this.carryTargets.push(target);
         target.carriedBy = this;
         target.moveLeft =
             target.moveRight =
@@ -3356,46 +3363,62 @@ export class Player extends BaseGameObject {
         target.setDirty();
     }
 
-    /** put them down right where the paramedic stands (under/over them), never in front, so never in a wall */
-    stopCarry() {
-        const target = this.carryTarget;
+    /**
+     * Put a patient down (the most recently picked up one by default) right where the
+     * paramedic stands, under/over them and never in front, so never inside a wall.
+     */
+    stopCarry(target = this.carryTargets[this.carryTargets.length - 1]) {
         if (!target) return;
+        const idx = this.carryTargets.indexOf(target);
+        if (idx === -1) return;
         this.syncCarried();
-        this.carryTarget = undefined;
+        this.carryTargets.splice(idx, 1);
         target.carriedBy = undefined;
         this.setDirty();
         target.setDirty();
+        // the other patient may have moved to the first arm
+        for (const other of this.carryTargets) other.setDirty();
     }
 
-    /** keeps the carried player in the paramedic's arms; runs after every player has moved this tick */
+    stopCarryAll() {
+        while (this.carryTargets.length) this.stopCarry();
+    }
+
+    /** keeps the carried players in the paramedic's arms; runs after every player has moved this tick */
     updateCarry() {
-        const target = this.carryTarget;
-        if (target) {
-            if (!this.canCarry() || target.dead || !target.downed || target.destroyed) {
-                this.stopCarry();
+        if (this.carryTargets.length) {
+            if (!this.canCarry()) {
+                this.stopCarryAll();
             } else {
+                // drop anyone who got revived, died or left
+                for (const target of [...this.carryTargets]) {
+                    if (target.dead || !target.downed || target.destroyed) {
+                        this.stopCarry(target);
+                    }
+                }
                 this.syncCarried();
             }
         }
         // the paramedic left the game or was removed
-        if (this.carriedBy && (this.carriedBy.destroyed || this.carriedBy.carryTarget !== this)) {
+        if (this.carriedBy && (this.carriedBy.destroyed || !this.carriedBy.carryTargets.includes(this))) {
             this.carriedBy = undefined;
             this.setDirty();
         }
     }
 
     private syncCarried() {
-        const target = this.carryTarget;
-        if (!target) return;
-        v2.set(target.pos, this.pos);
-        // lying across the paramedic's arms
-        target.dir = v2.rotate(this.dir, -1);
-        if (target.layer !== this.layer) {
-            target.layer = this.layer;
-            target.setDirty();
+        for (let i = 0; i < this.carryTargets.length; i++) {
+            const target = this.carryTargets[i];
+            v2.set(target.pos, this.pos);
+            // lying across the paramedic's arms, one each side
+            target.dir = v2.rotate(this.dir, i === 0 ? -1 : 1);
+            if (target.layer !== this.layer) {
+                target.layer = this.layer;
+                target.setDirty();
+            }
+            this.game.grid.updateObject(target);
+            target.setPartDirty();
         }
-        this.game.grid.updateObject(target);
-        target.setPartDirty();
     }
 
     revive(playerToRevive: Player | undefined) {
@@ -3467,7 +3490,7 @@ export class Player extends BaseGameObject {
             || this.actionType == GameConfig.Action.UseItem
             || this.actionType == GameConfig.Action.Revive
             || this.weaponManager.cookingThrowable
-            || this.carryTarget
+            || this.carryTargets.length
         ) {
             return;
         }
@@ -3518,7 +3541,7 @@ export class Player extends BaseGameObject {
             this.actionType == GameConfig.Action.UseItem
             || this.actionType == GameConfig.Action.Revive
             || this.weaponManager.cookingThrowable
-            || this.carryTarget
+            || this.carryTargets.length
         ) {
             return;
         }
@@ -3700,11 +3723,14 @@ export class Player extends BaseGameObject {
                     break;
                 }
                 case GameConfig.Input.Carry: {
-                    if (this.carryTarget) {
-                        this.stopCarry();
+                    // pick up another patient if there's room and someone in reach,
+                    // otherwise put everyone down (dropping one at a time would just
+                    // pick them straight back up on the next press)
+                    const playerToCarry = this.getPlayerToCarry();
+                    if (playerToCarry) {
+                        this.startCarry(playerToCarry);
                     } else {
-                        const playerToCarry = this.getPlayerToCarry();
-                        if (playerToCarry) this.startCarry(playerToCarry);
+                        this.stopCarryAll();
                     }
                     break;
                 }
