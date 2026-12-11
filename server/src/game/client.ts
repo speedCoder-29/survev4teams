@@ -720,6 +720,7 @@ export class Client {
     }
 
     handleMsg(type: net.MsgType, msg: net.Msg) {
+        if (!this.game.antiCheat.onMsg(this, type, msg)) return;
         const player = this.player;
         switch (type) {
             case net.MsgType.Input: {

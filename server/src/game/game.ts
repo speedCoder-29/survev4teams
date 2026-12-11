@@ -5,6 +5,7 @@ import { math } from "../../../shared/utils/math.ts";
 import { Config } from "../config.ts";
 import { ServerLogger } from "../utils/logger.ts";
 import { type FindGamePrivateBody, type ServerGameConfig } from "../utils/types.ts";
+import { AntiCheat } from "./antiCheat.ts";
 import { BotFiller } from "./botFiller.ts";
 import { ClientBarn } from "./client.ts";
 import { GameModeManager } from "./gameModeManager.ts";
@@ -112,6 +113,7 @@ export class Game {
 
     /** Tops up the lobby with bots on maps that ask for it (see gameModes' botFill). */
     botFiller?: BotFiller;
+    antiCheat: AntiCheat;
 
     // for debug
     preventStart = false;
@@ -140,6 +142,7 @@ export class Game {
         this.decalBarn = new DecalBarn(this);
         this.projectileBarn = new ProjectileBarn(this);
         this.bulletBarn = new BulletBarn(this);
+        this.antiCheat = new AntiCheat(this);
         this.smokeBarn = new SmokeBarn(this);
         this.airdropBarn = new AirdropBarn(this);
         this.explosionBarn = new ExplosionBarn(this);
@@ -233,6 +236,10 @@ export class Game {
 
         this.profiler.addSample("clients");
         this.clientBarn.update(dt);
+        this.profiler.endSample();
+
+        this.profiler.addSample("antiCheat");
+        this.antiCheat.update(dt);
         this.profiler.endSample();
 
         this.profiler.addSample("map");

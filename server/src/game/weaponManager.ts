@@ -757,6 +757,7 @@ export class WeaponManager {
 
         weapon.ammo--;
         this.player.weapsDirty = true;
+        this.player.game.antiCheat.onShot(this.player, itemDef);
 
         const collisionLayer = util.toGroundLayer(this.player.layer);
         const bulletLayer = this.player.aimLayer;

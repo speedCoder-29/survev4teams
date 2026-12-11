@@ -80,6 +80,12 @@ export class BulletBarn {
 
         for (let i = 0; i < this.damages.length; i++) {
             const damageRecord = this.damages[i];
+            if (
+                damageRecord.obj.__type === ObjectType.Player
+                && damageRecord.source?.__type === ObjectType.Player
+            ) {
+                this.game.antiCheat.onBulletHit(damageRecord.source, damageRecord.obj);
+            }
             damageRecord.obj.damage(damageRecord);
         }
         this.damages.length = 0;
