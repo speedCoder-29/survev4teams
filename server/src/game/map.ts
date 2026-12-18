@@ -1834,7 +1834,14 @@ export class GameMap {
         const def = MapObjectDefs.typeToDef(type);
 
         let rivers = this.normalRivers;
+        // how far along the river it can go, 0 is the start and 1 the end
+        let tRange: [number, number] = [0, 1];
         if (type === "bunker_structure_05") {
+            if (this.factionMode && !this.multiFactionMode && !river) {
+                // 50v50: across the middle river, between the town and the side bridges
+                rivers = [this.normalRivers[0]];
+                tRange = [0.3, 0.7];
+            }
             rivers = rivers.filter((r) => r.waterWidth > 8);
             if (!rivers.length) return false;
         }
@@ -1844,7 +1851,7 @@ export class GameMap {
             ori = oriAndScale.ori;
             scale = oriAndScale.scale;
 
-            const t = util.random(0, 1);
+            const t = util.random(tRange[0], tRange[1]);
             const selectedRiver = river ?? util.randomItem(rivers);
 
             let pos = selectedRiver.spline.getPos(t);

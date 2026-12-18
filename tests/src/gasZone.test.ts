@@ -59,3 +59,19 @@ test("50v50: the hydra bunker is on red's side and the crimson ring club on blue
         expect(side(club[0].pos)).toBe(blue);
     }
 }, TIMEOUT);
+
+test("50v50: the crossing bunker goes across the middle river, between the town and the side bridges", () => {
+    let fits = 0;
+    for (let i = 0; i < 4; i++) {
+        const { map } = createGame(TeamMode.Squad, "faction");
+        const crossing = map.structures.filter((s) => s.type === "bunker_structure_05");
+        expect(crossing.length).toBeLessThanOrEqual(1);
+        if (!crossing.length) continue;
+        fits++;
+        const t = map.normalRivers[0].spline.getClosestTtoPoint(crossing[0].pos);
+        expect(t).toBeGreaterThanOrEqual(0.29);
+        expect(t).toBeLessThanOrEqual(0.71);
+    }
+    // it doesn't fit on every map, but most
+    expect(fits).toBeGreaterThan(0);
+}, TIMEOUT);

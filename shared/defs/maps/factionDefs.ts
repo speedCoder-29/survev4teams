@@ -487,6 +487,7 @@ const mapDef: PartialMapDef = {
                 bunker_structure_02: 1, // on red's side
                 bunker_structure_03: 1,
                 bunker_structure_04: 1,
+                bunker_structure_05: 1, // across the middle river, if it fits
                 warehouse_complex_01: 1,
                 club_complex_01f: 1, // on blue's side
                 chest_01: 1,
