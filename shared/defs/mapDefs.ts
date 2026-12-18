@@ -22,7 +22,7 @@ import { Potato } from "./maps/potatoDefs.ts";
 import { PotatoSpring } from "./maps/potatoSpringDefs.ts";
 import { Savannah } from "./maps/savannahDefs.ts";
 import { Snow } from "./maps/snowDefs.ts";
-import { testFaction, testNormal } from "./maps/testDefs.ts";
+import { testFaction, testMultiFaction, testNormal } from "./maps/testDefs.ts";
 import { Turkey } from "./maps/turkeyDefs.ts";
 import { Woods } from "./maps/woodsDefs.ts";
 import { WoodsSnow } from "./maps/woodsSnowDefs.ts";
@@ -76,6 +76,7 @@ const _MapDefs = {
     /* STRIP_FROM_PROD_CLIENT:START */
     test_normal: testNormal,
     test_faction: testFaction,
+    test_multi_faction: testMultiFaction,
     /* STRIP_FROM_PROD_CLIENT:END */
 } satisfies Record<string, MapDef>;
 

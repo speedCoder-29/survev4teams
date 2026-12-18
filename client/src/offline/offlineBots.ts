@@ -661,6 +661,14 @@ function rawGunDps(def: GunDef, dist: number, aimErr = 0.1, moving = true): numb
 /** Typical fighting distances and how often fights happen at each. */
 /** How far (across most of the map) a bot will head for unopened loot when everything closer is done. */
 const EXPLORE_FAR = 700;
+/** exploring: a bunker or cellar container's extra pull, flat and per container left down there (up to 24) */
+const BUNKER_BONUS = 15;
+const BUNKER_SITE_MULT = 1.5;
+/** a bunker this close (the walk there and across it) with at least this much left: go down before the crates up top */
+const BUNKER_NEAR = 90;
+const BUNKER_MIN_LEFT = 6;
+/** the most that can add up to, for pruning */
+const BUNKER_PULL = BUNKER_BONUS + 24 * BUNKER_SITE_MULT;
 
 const FIGHT_RANGES: Array<[dist: number, weight: number]> = [[5, 0.3], [14, 0.4], [28, 0.3]];
 
@@ -2102,6 +2110,8 @@ class OfflineBot {
     /** a loot container further out we're heading for when there's nothing to grab nearby */
     exploreTarget?: Obstacle;
     exploreRetry = 0;
+    /** next look for a bunker close by worth going down into (see pickExplore) */
+    bunkerLookAt = 0;
     /** a breakable obstacle in our way that we're smashing through */
     clearTarget?: Obstacle;
     clearSince = 0;
@@ -3946,6 +3956,26 @@ class OfflineBot {
         ) {
             release();
         }
+        // a bunker or cellar close by with plenty left in it: better than the crates up here, so head down now rather
+        // than once the surface is picked clean (on the way only what's right by us gets opened, see pickLoot).
+        // Not if we're already into a crate, or there's something on the ground really worth having
+        if (
+            sk.smartLoot && !this.target && p.layer === 0 && !(cur && (cur.layer & 1) === 1) && now >= this.bunkerLookAt
+            && !this.crateCommitted() && !(this.lootTarget && this.scoreLoot(this.lootTarget) >= 30)
+            && comms.farSearches > 0
+        ) {
+            this.bunkerLookAt = now + 3;
+            comms.farSearches--;
+            const down = this.bestExplore(BUNKER_NEAR, cur, false, true);
+            if (down && this.siteWorth(down) >= BUNKER_MIN_LEFT) {
+                release();
+                this.exploreTarget = down;
+                comms.exploring.set(down.__id, p);
+                this.crateTarget = undefined;
+                this.lootTarget = undefined;
+                return;
+            }
+        }
         if (!sk.smartLoot || this.lootTarget || this.crateTarget || this.target) return;
         if (now < this.exploreRetry) return;
         // when lots of bots want to look around the map at once, a couple of them do each tick and the rest get
@@ -4035,7 +4065,7 @@ class OfflineBot {
     }
 
     /** The most promising unclaimed loot container within `range` that's not already within crate reach. */
-    bestExplore(range: number, cur: Obstacle | undefined, share = false): Obstacle | undefined {
+    bestExplore(range: number, cur: Obstacle | undefined, share = false, underOnly = false): Obstacle | undefined {
         const p = this.player;
         const sk = this.skill;
         const comms = this.comms;
@@ -4047,6 +4077,7 @@ class OfflineBot {
             if (v2.distance(o.pos, p.pos) > range) continue;
             if (!util.sameLayer(o.layer, p.layer) && !(otherFloor && o.layer < 2)) continue;
             if (this.ignored.has(o.__id) || !isLootContainerFor(o, melee)) continue;
+            if (underOnly && (o.layer & 1) !== 1) continue;
             containers.push(o);
         }
         const open = new Set(containers);
@@ -4067,7 +4098,7 @@ class OfflineBot {
             if (!share && o.parentBuilding && taken.has(o.parentBuilding)) continue;
             const same = util.sameLayer(o.layer, p.layer);
             // (no way it wins, even with the best of everything: the way down to a bunker is slow to work out)
-            if (!same && 25 + 6 + 80 + 32 - v2.distance(o.pos, p.pos) * 0.6 <= bestScore) continue;
+            if (!same && 25 + 6 + 80 + 8 + BUNKER_PULL - v2.distance(o.pos, p.pos) * 0.6 <= bestScore) continue;
             const route = same ? undefined : this.stairRoute(o.pos, o.layer);
             if (!same && !route) continue;
             const d = route ? route.dist : v2.distance(o.pos, p.pos);
@@ -4085,7 +4116,7 @@ class OfflineBot {
             // and what's likely inside, for what we need (a gun locker when unarmed, a chest any time)
             if (sk.smartLoot) score += this.contentsBonus(o.type, noGun) + (isAirdropLoot(o) ? 45 : 0);
             // (can't win even with everything below in its favour)
-            const most = 8 + ((o.layer & 1) === 1 ? 24 : 0);
+            const most = 8 + ((o.layer & 1) === 1 ? BUNKER_PULL : 0);
             if (score + most <= bestScore) continue;
             const b = o.parentBuilding;
             // someone's on it already: worth joining only where there's plenty left (a big building)
@@ -4101,7 +4132,8 @@ class OfflineBot {
                 score += fresh.get(b)! * 16 - 8;
             }
             // a bunker or cellar: the best loot on the map, and a whole site of it once we're down there
-            if ((o.layer & 1) === 1) score += this.siteWorth(o);
+            // (worth the trip down even when it's a fair walk: bots used to pass most of them by)
+            if ((o.layer & 1) === 1) score += BUNKER_BONUS + this.siteWorth(o) * BUNKER_SITE_MULT;
             // somebody else gets there first: go somewhere they aren't
             score -= this.rivalsFor(o.pos, d, 30) * 14;
             if (score > bestScore) {
