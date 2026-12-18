@@ -4,7 +4,7 @@ import type { BuildingDef } from "../../../shared/defs/mapObjects/buildings/buil
 import type { ObstacleDef } from "../../../shared/defs/mapObjects/obstacles/obstacleDefs.ts";
 import type { StructureDef } from "../../../shared/defs/mapObjects/structureDefs.ts";
 import { MapObjectDefs } from "../../../shared/defs/register.ts";
-import { GameConfig, MapId, TeamMode } from "../../../shared/gameConfig.ts";
+import { FactionTeam, GameConfig, MapId, TeamMode } from "../../../shared/gameConfig.ts";
 import * as net from "../../../shared/net/net.ts";
 import { MsgStream, MsgType } from "../../../shared/net/net.ts";
 import { ObjectType } from "../../../shared/net/objectSerializeFns.ts";
@@ -1615,7 +1615,13 @@ export class GameMap {
                     "tomato_01",
                     "tomato_02",
                     "tomato_03",
+                    "club_complex_01f", // crimson ring club, blue
+                    "bunker_structure_02", // hydra bunker, red
                 ];
+                // team objects with no team of their own
+                const teamOverrides: Record<string, FactionTeam> = {
+                    bunker_structure_02: FactionTeam.Red,
+                };
 
                 // obstacles, buildings, and structures that need to spawn away from the sides and closer to the center river
                 const centerObjects = [
@@ -1625,8 +1631,8 @@ export class GameMap {
 
                 const divisions = 10;
                 let divisionIdx: number;
-                if ("teamId" in def && def.teamId) {
-                    const teamId = def.teamId;
+                const teamId = teamOverrides[type] ?? ("teamId" in def ? def.teamId : undefined);
+                if (teamId) {
                     if (teamObjects.includes(type)) {
                         // picks any of the divisions on the team's side (0-4 for red, 5-9 for blue)
                         divisionIdx = util.randomInt(
