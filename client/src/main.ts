@@ -20,6 +20,7 @@ import { device } from "./device.ts";
 import { errorLogManager } from "./errorLogs.ts";
 import { Game } from "./game.ts";
 import { helpers } from "./helpers.ts";
+import { HOSTED_URL_PREFIX } from "./host/hostSession.ts";
 import { InputHandler } from "./input.ts";
 import { InputBinds, InputBindUi } from "./inputBinds.ts";
 import { BALANCED_BOT_LEVEL, BOT_MATCH_MODES, defaultBotsFor, LAG_WARNING_BOTS } from "./offline/offlineModes.ts";
@@ -38,6 +39,7 @@ import { ResourceManager } from "./resources.ts";
 import { SDK } from "./sdk/sdk.ts";
 import { OFFLINE_MODES, SiteInfo } from "./siteInfo.ts";
 import { initGithubChangelog } from "./ui/githubChangelog.ts";
+import { HostMenu } from "./ui/hostMenu.ts";
 import { LoadoutMenu } from "./ui/loadoutMenu.ts";
 import { Localization } from "./ui/localization.ts";
 import Menu from "./ui/menu.ts";
@@ -73,6 +75,7 @@ export class Application {
     localization = new Localization();
 
     account!: Account;
+    hostMenu?: HostMenu;
     loadoutMenu!: LoadoutMenu;
     pass!: Pass;
     profileUi!: ProfileUi;
@@ -198,6 +201,12 @@ export class Application {
             });
             this.initBotMatchMenu();
             this.initCustomBotsMenu();
+            // games people host in their browser for friends (see host/hostSession.ts)
+            this.hostMenu = new HostMenu(
+                this.config,
+                () => this.setConfigFromDOM(),
+                (joinToken) => this.joinGame({ urls: [`${HOSTED_URL_PREFIX}game`], joinToken }),
+            );
             const buffedRoles = $<HTMLInputElement>("#buffed-roles-checkbox");
             buffedRoles.prop("checked", !!this.config.get("buffedRoles"));
             buffedRoles.on("change", () => {
@@ -399,6 +408,7 @@ export class Application {
                 this.game!.free();
                 this.errorMessage = errMsg ? this.getErrorString(errMsg, "host_closed") : "";
                 this.teamMenu.onGameComplete(this.errorMessage);
+                this.hostMenu?.onGameComplete();
                 this.ambience.onGameComplete(this.audioManager);
                 this.ambience.setMap(this.siteInfo?.info?.clientTheme || "main", this.audioManager);
                 this.setAppActive(true);

@@ -388,10 +388,14 @@ export class MatchRecorder {
         for (const f of frames) {
             const i = f.ids.indexOf(m.starId);
             if (i < 0) continue;
-            const star = v2.create(f.xs[i], f.ys[i]);
+            // (every player in every frame: worked out without making a vector for each)
+            const sx = f.xs[i];
+            const sy = f.ys[i];
             for (let j = 0; j < f.ids.length; j++) {
-                const d = v2.distance(star, v2.create(f.xs[j], f.ys[j]));
-                if (d > NEAR) continue;
+                const dx = f.xs[j] - sx;
+                const dy = f.ys[j] - sy;
+                if (dx * dx + dy * dy > NEAR * NEAR) continue;
+                const d = Math.sqrt(dx * dx + dy * dy);
                 const was = closest.get(f.ids[j]);
                 if (was === undefined || d < was) closest.set(f.ids[j], d);
             }

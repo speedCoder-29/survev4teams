@@ -1184,33 +1184,6 @@
                                     />
                                     <a class="btn-darken menu-option player-options-btn" id="btn-customize"></a>
                                 </div>
-                                <select
-                                    id="server-select-main"
-                                    class="server-select menu-option btn-hollow btn-hollow-selected"
-                                >
-                                    <optgroup id="server-opts" label="Region" data-l10n="index-region"></optgroup>
-                                </select>
-                                <div id="players-online">
-                                    <span data-l10n="index-players-online">Players online</span>:
-                                    <span id="players-online-count"></span>
-                                </div>
-                                <a
-                                    class="btn-green btn-darken menu-option"
-                                    id="btn-start-mode-0"
-                                    data-l10n="index-play-solo"
-                                >Play Solo</a>
-                                <div id="btns-quick-start">
-                                    <a
-                                        class="btn-green btn-darken menu-option"
-                                        id="btn-start-mode-1"
-                                        data-l10n="index-play-duo"
-                                    >Play Duo</a>
-                                    <a
-                                        class="btn-green btn-darken menu-option"
-                                        id="btn-start-mode-2"
-                                        data-l10n="index-play-squad"
-                                    >Play Squad</a>
-                                </div>
                                 <div id="role-options">
                                     <label
                                         id="buffed-roles-option"
@@ -1227,8 +1200,64 @@
                                         <span>Paramedic + Nukr</span>
                                     </label>
                                 </div>
+                                <div id="online-section" class="menu-section">
+                                    <div class="menu-section-title">Online</div>
+                                    <select
+                                        id="server-select-main"
+                                        class="server-select menu-option btn-hollow btn-hollow-selected"
+                                    >
+                                        <optgroup id="server-opts" label="Region" data-l10n="index-region"></optgroup>
+                                    </select>
+                                    <div id="players-online">
+                                        <span data-l10n="index-players-online">Players online</span>:
+                                        <span id="players-online-count"></span>
+                                    </div>
+                                    <a
+                                        class="btn-green btn-darken menu-option"
+                                        id="btn-start-mode-0"
+                                        data-l10n="index-play-solo"
+                                    >Play Solo</a>
+                                    <div id="btns-quick-start">
+                                        <a
+                                            class="btn-green btn-darken menu-option"
+                                            id="btn-start-mode-1"
+                                            data-l10n="index-play-duo"
+                                        >Play Duo</a>
+                                        <a
+                                            class="btn-green btn-darken menu-option"
+                                            id="btn-start-mode-2"
+                                            data-l10n="index-play-squad"
+                                        >Play Squad</a>
+                                    </div>
+                                    <div class="btns-double-row">
+                                        <a
+                                            class="btn-darken menu-option btn-team-option"
+                                            id="btn-join-team"
+                                            data-l10n="index-join-team"
+                                        >Join Team</a>
+                                        <a
+                                            class="btn-darken menu-option btn-team-option"
+                                            id="btn-create-team"
+                                            data-l10n="index-create-team"
+                                        >Create Team</a>
+                                    </div>
+                                    <div class="btns-double-row" id="host-game-row">
+                                        <a
+                                            class="btn-darken menu-option btn-host-option"
+                                            id="btn-host-game"
+                                            title="Host a game on this computer: friends join with a code, and you pick the mode, the bots, everyone's team and when it starts"
+                                        >Host Game</a>
+                                        <a
+                                            class="btn-darken menu-option btn-host-option"
+                                            id="btn-join-hosted"
+                                            title="Join a game someone is hosting, with their code"
+                                        >Join with Code</a>
+                                    </div>
+                                </div>
                                 <div id="bot-match-options" title="Play against bots, runs entirely in your browser">
-                                    <div class="bot-match-title">Play vs Bots</div>
+                                    <div class="bot-match-title">
+                                        Offline <span class="menu-section-sub">Play vs Bots</span>
+                                    </div>
                                     <select
                                         id="bot-mode-select"
                                         class="server-select menu-option btn-hollow btn-hollow-selected"
@@ -1254,18 +1283,6 @@
                                         id="btn-start-offline"
                                         style="width: 100%"
                                     >Start Bot Match</a>
-                                </div>
-                                <div class="btns-double-row">
-                                    <a
-                                        class="btn-darken menu-option btn-team-option"
-                                        id="btn-join-team"
-                                        data-l10n="index-join-team"
-                                    >Join Team</a>
-                                    <a
-                                        class="btn-darken menu-option btn-team-option"
-                                        id="btn-create-team"
-                                        data-l10n="index-create-team"
-                                    >Create Team</a>
                                 </div>
                                 <div id="btn-help" class="menu-option btn-darken" data-l10n="index-how-to-play">
                                     How to Play
@@ -2293,6 +2310,71 @@
                         <span id="custom-bots-total"></span>
                         <a id="btn-custom-bots-clear">Clear all</a>
                         <a class="close" id="btn-custom-bots-done">Done</a>
+                    </div>
+                </div>
+            </div>
+            <div id="modal-host-game" class="modal">
+                <div class="modal-content modal-close">
+                    <div class="modal-header">
+                        <span class="close close-corner" title="Hide (you stay in the lobby)"></span>
+                        <h2 id="host-title">Host Game</h2>
+                    </div>
+                    <div class="modal-body">
+                        <div id="host-join-form" class="host-row">
+                            <input
+                                type="text"
+                                id="host-join-code"
+                                autocomplete="off"
+                                spellcheck="false"
+                                maxlength="5"
+                                placeholder="Code, e.g. K7PQ2"
+                            />
+                            <a class="btn-green btn-darken host-btn" id="btn-host-join-go">Join</a>
+                        </div>
+                        <div id="host-status" class="host-status"></div>
+                        <div id="host-code-row" class="host-row">
+                            <span class="host-code-label">Join code</span>
+                            <span id="host-code" class="host-code"></span>
+                            <a id="btn-host-copy" class="host-btn host-btn-dark">Copy invite link</a>
+                        </div>
+                        <div id="host-settings" class="host-settings">
+                            <label>
+                                <span>Mode</span>
+                                <select id="host-mode"></select>
+                            </label>
+                            <label title="Bots added on top of the people (they fill empty squad seats first)">
+                                <span>Bots</span>
+                                <input type="number" id="host-bots" min="0" max="400" step="1" inputmode="numeric" />
+                            </label>
+                            <label>
+                                <span>Bot level</span>
+                                <select id="host-bot-level"></select>
+                            </label>
+                            <label
+                                class="custom-bots-toggle"
+                                id="host-fill-row"
+                                title="Squads you put people in get bots in their empty seats. Off: those squads are just the people in them"
+                            >
+                                <input type="checkbox" id="host-fill" />
+                                <span>Fill squads with bots</span>
+                            </label>
+                        </div>
+                        <div id="host-summary" class="host-summary"></div>
+                        <div id="host-lobby">
+                            <div class="host-players-head">
+                                <span>Players <span id="host-count"></span></span>
+                                <a id="btn-host-random" title="Share everyone out over the teams at random"
+                                >Random teams</a>
+                            </div>
+                            <div id="host-players"></div>
+                        </div>
+                        <div id="host-note" class="host-note"></div>
+                    </div>
+                    <div class="modal-footer modal-footer-round host-footer">
+                        <a id="btn-host-leave" class="host-btn host-btn-red">Leave</a>
+                        <span id="host-wait"></span>
+                        <a id="btn-host-end" class="host-btn host-btn-red">End Match</a>
+                        <a id="btn-host-start" class="btn-green btn-darken host-btn">Start Match</a>
                     </div>
                 </div>
             </div>

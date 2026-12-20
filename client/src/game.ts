@@ -25,6 +25,7 @@ import { EmoteBarn } from "./emote.ts";
 import { errorLogManager } from "./errorLogs.ts";
 import { Gas } from "./gas.ts";
 import { helpers } from "./helpers.ts";
+import { hostedConnection, isHostedUrl } from "./host/hostSession.ts";
 import { type InputHandler, Key } from "./input.ts";
 import type { InputBinds, InputBindUi } from "./inputBinds.ts";
 import type { SoundHandle } from "./lib/createJS.ts";
@@ -179,8 +180,11 @@ export class Game {
         // the editor stays shut in matches where it isn't allowed
         if (!this.editorAllowed && this.editor?.enabled) this.editor.setEnabled(false);
         try {
+            // (a game someone's hosting in their browser: through them, see host/hostSession.ts)
             this.m_connection = isOfflineUrl(url)
                 ? new WorkerConnection(url, joinToken)
+                : isHostedUrl(url)
+                ? hostedConnection(url)
                 : new WebsocketConnection(url);
             this.m_connection.onError = () => {
                 this.m_connection?.close();

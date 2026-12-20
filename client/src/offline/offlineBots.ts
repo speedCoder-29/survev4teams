@@ -1008,16 +1008,10 @@ const NAV_CELLS = NAV_SIZE * NAV_SIZE;
 const NAV_MAX_EXPANSIONS = 2600;
 /** extra path cost of walking through a breakable obstacle (we have to smash it first) */
 const NAV_BREAK_COST = 6;
-const NAV_DIRS = [
-    [1, 0, 1],
-    [-1, 0, 1],
-    [0, 1, 1],
-    [0, -1, 1],
-    [1, 1, Math.SQRT2],
-    [1, -1, Math.SQRT2],
-    [-1, 1, Math.SQRT2],
-    [-1, -1, Math.SQRT2],
-] as const;
+/** the 8 steps to a neighbouring cell: x, y and length (separate lists: unpacking [x, y, cost] each step was slow) */
+const NAV_DX = [1, -1, 0, 0, 1, 1, -1, -1];
+const NAV_DY = [0, 0, 1, -1, 1, -1, 1, -1];
+const NAV_COST = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2];
 
 // shared scratch buffers: planning is synchronous so every bot can reuse them
 /** cells per side of a planner bucket, and buckets per side of the grid */
@@ -1102,6 +1096,42 @@ export class LootClaims {
     }
 
     constructor(readonly game: Game) {}
+
+    private lootCells?: { at: number; cols: number; rows: number; cells: Loot[][] };
+    /**
+     * The loot lying in the 16-unit squares around a circle, like game.grid.intersectCollider but without every wall
+     * and tree in between (check the distance yourself). Sorted out again every tenth of a second, since loot gets pushed about.
+     */
+    lootNear(pos: Vec2, range: number): Loot[] {
+        let g = this.lootCells;
+        if (!g) {
+            const cols = Math.ceil(this.game.map.width / 16) + 1;
+            const rows = Math.ceil(this.game.map.height / 16) + 1;
+            g = this.lootCells = { at: -1, cols, rows, cells: Array.from({ length: cols * rows }, () => []) };
+        }
+        // (loot hardly moves: a tenth of a second out of date is fine, and new drops are in by the next look)
+        if (this.time - g.at >= 0.1 || this.time < g.at) {
+            g.at = this.time;
+            for (const cell of g.cells) cell.length = 0;
+            for (const loot of this.game.lootBarn.loots) {
+                if (loot.destroyed) continue;
+                const x = math.clamp(Math.floor(loot.pos.x / 16), 0, g.cols - 1);
+                const y = math.clamp(Math.floor(loot.pos.y / 16), 0, g.rows - 1);
+                g.cells[y * g.cols + x].push(loot);
+            }
+        }
+        const out: Loot[] = [];
+        const x0 = math.clamp(Math.floor((pos.x - range) / 16), 0, g.cols - 1);
+        const x1 = math.clamp(Math.floor((pos.x + range) / 16), 0, g.cols - 1);
+        const y0 = math.clamp(Math.floor((pos.y - range) / 16), 0, g.rows - 1);
+        const y1 = math.clamp(Math.floor((pos.y + range) / 16), 0, g.rows - 1);
+        for (let y = y0; y <= y1; y++) {
+            for (let x = x0; x <= x1; x++) {
+                for (const loot of g.cells[y * g.cols + x]) out.push(loot);
+            }
+        }
+        return out;
+    }
 
     update(dt: number) {
         this.time += dt;
@@ -1289,6 +1319,8 @@ interface UnderSearch {
     seen: Uint8Array;
     from: Int32Array;
     at: number;
+    /** (searches outward from a goal) how many steps each cell is from it */
+    steps?: Int32Array;
 }
 
 /** A flight of stairs: walk from `top` (surface) along `dir` through `box` to reach `bottom` (underground). */
@@ -1383,14 +1415,66 @@ export class SquadComms {
         return g;
     }
 
+    private _water?: { cols: number; rows: number; cells: Array<Uint8Array | undefined> };
+    /**
+     * map.isOnWater on the surface, remembered on a half-unit grid (rivers, lakes and bridges never move): path
+     * planning asks about the same spots over and over. Other floors are asked directly
+     */
+    onWater(game: Game, pos: Vec2, layer: number): boolean {
+        if (layer !== 0) return game.map.isOnWater(pos, layer);
+        let c = this._water;
+        if (!c) {
+            const cols = Math.ceil(game.map.width * 2) + 1;
+            const rows = Math.ceil(game.map.height * 2) + 1;
+            // (a row at a time, as they're needed: the whole map at once is several MB to clear in one go)
+            c = this._water = { cols, rows, cells: new Array(rows) };
+        }
+        const x = Math.round(pos.x * 2);
+        const y = Math.round(pos.y * 2);
+        if (x < 0 || y < 0 || x >= c.cols || y >= c.rows) return game.map.isOnWater(pos, layer);
+        const row = (c.cells[y] ??= new Uint8Array(c.cols));
+        let v = row[x];
+        if (!v) v = row[x] = game.map.isOnWater(v2.create(x / 2, y / 2), 0) ? 2 : 1;
+        return v === 2;
+    }
+
     private _lootObstacles = { at: 0, scanned: 0, list: [] as Obstacle[] };
+    private _lootObstacleCells?: { list: Obstacle[]; cells: Map<number, Obstacle[]> };
+    /** The loot obstacles in the 32-unit squares around a spot (check the distance yourself); all of them if far. */
+    lootObstaclesNear(game: Game, pos: Vec2, range: number): Obstacle[] {
+        const list = this.lootObstacles(game);
+        if (range > 160) return list;
+        let c = this._lootObstacleCells;
+        if (c?.list !== list) {
+            const cells = new Map<number, Obstacle[]>();
+            for (const o of list) {
+                const k = Math.floor(o.pos.x / 32) * 4096 + Math.floor(o.pos.y / 32);
+                const cell = cells.get(k);
+                if (cell) cell.push(o);
+                else cells.set(k, [o]);
+            }
+            c = this._lootObstacleCells = { list, cells };
+        }
+        const out: Obstacle[] = [];
+        const x1 = Math.floor((pos.x + range) / 32);
+        const y1 = Math.floor((pos.y + range) / 32);
+        for (let x = Math.floor((pos.x - range) / 32); x <= x1; x++) {
+            for (let y = Math.floor((pos.y - range) / 32); y <= y1; y++) {
+                const cell = c.cells.get(x * 4096 + y);
+                if (cell) for (const o of cell) out.push(o);
+            }
+        }
+        return out;
+    }
     /** Everything on the map that breaks open for loot. */
     lootObstacles(game: Game): Obstacle[] {
         const c = this._lootObstacles;
         const all = game.map.obstacles;
         // the map has thousands of obstacles and new ones only get added at the end, so each is looked at once
         for (; c.scanned < all.length; c.scanned++) {
-            if (obstacleDef(all[c.scanned])?.loot.length) c.list.push(all[c.scanned]);
+            if (!obstacleDef(all[c.scanned])?.loot.length) continue;
+            c.list.push(all[c.scanned]);
+            this._lootObstacleCells = undefined;
         }
         if (this.time - c.at > 5) {
             c.at = this.time;
@@ -1458,10 +1542,31 @@ export class SquadComms {
         return g;
     }
     private _surfaceBlds?: Building[];
+    private _bldCells?: Map<number, Building[]>;
     /** The surface building whose walls are around a spot, if any. */
     buildingAt(game: Game, pos: Vec2): Building | undefined {
         this._surfaceBlds ??= game.map.buildings.filter((b) => b.layer === 0 && b.zoomRegions.some((z) => z.zoomIn));
-        for (const b of this._surfaceBlds) {
+        // (sorted into 32-unit squares once: asked several times a step, and there are hundreds of buildings)
+        if (!this._bldCells) {
+            this._bldCells = new Map();
+            for (const b of this._surfaceBlds) {
+                for (const z of b.zoomRegions) {
+                    const r = z.zoomIn;
+                    if (!r) continue;
+                    for (let x = Math.floor(r.min.x / 32); x <= Math.floor(r.max.x / 32); x++) {
+                        for (let y = Math.floor(r.min.y / 32); y <= Math.floor(r.max.y / 32); y++) {
+                            const k = x * 4096 + y;
+                            const cell = this._bldCells.get(k);
+                            if (!cell) this._bldCells.set(k, [b]);
+                            else if (cell[cell.length - 1] !== b) cell.push(b);
+                        }
+                    }
+                }
+            }
+        }
+        const cell = this._bldCells.get(Math.floor(pos.x / 32) * 4096 + Math.floor(pos.y / 32));
+        if (!cell) return undefined;
+        for (const b of cell) {
             for (const z of b.zoomRegions) {
                 const r = z.zoomIn;
                 if (r && pos.x > r.min.x && pos.x < r.max.x && pos.y > r.min.y && pos.y < r.max.y) return b;
@@ -1592,7 +1697,8 @@ export class SquadComms {
         seen[start] = 1;
         for (let q = 0; q < queue.length; q++) {
             const a = queue[q];
-            for (const b of [a - 1, a + 1, a - w, a + w]) {
+            for (let k = 0; k < 4; k++) {
+                const b = k === 0 ? a - 1 : k === 1 ? a + 1 : k === 2 ? a - w : a + w;
                 if (b < 0 || b >= w * h || seen[b] || !this.underOpen(g, b)) continue;
                 if ((b === a - 1 || b === a + 1) && Math.floor(b / w) !== Math.floor(a / w)) continue;
                 const d = door[b];
@@ -1629,19 +1735,22 @@ export class SquadComms {
             const { w, h } = g;
             const seen = new Uint8Array(w * h);
             const next = new Int32Array(w * h).fill(-1);
+            const steps = new Int32Array(w * h);
             const queue = [goal];
             seen[goal] = 1;
             for (let q = 0; q < queue.length; q++) {
                 const a = queue[q];
-                for (const c of [a - 1, a + 1, a - w, a + w]) {
+                for (let k = 0; k < 4; k++) {
+                    const c = k === 0 ? a - 1 : k === 1 ? a + 1 : k === 2 ? a - w : a + w;
                     if (c < 0 || c >= w * h || seen[c] || !this.underOpen(g, c)) continue;
                     if ((c === a - 1 || c === a + 1) && Math.floor(c / w) !== Math.floor(a / w)) continue;
                     seen[c] = 1;
                     next[c] = a;
+                    steps[c] = steps[a] + 1;
                     queue.push(c);
                 }
             }
-            s = { g, start: goal, seen, from: next, at: this.time };
+            s = { g, start: goal, seen, from: next, at: this.time, steps };
             cache.set(goal, s);
         }
         // where we join the route: our own cell, or else the edge cell that makes the shortest walk overall
@@ -1653,7 +1762,7 @@ export class SquadComms {
                 const x = i % w;
                 const y = Math.floor(i / w);
                 if (!s.seen[i] || (x > 0 && y > 0 && x < w - 1 && y < h - 1)) continue;
-                const cost = v2.distance(from, this.underCenter(g, i)) + this.pathSteps(s, i) * g.cell;
+                const cost = v2.distance(from, this.underCenter(g, i)) + (s.steps?.[i] ?? this.pathSteps(s, i)) * g.cell;
                 if (cost < bestCost) {
                     bestCost = cost;
                     start = i;
@@ -3806,12 +3915,11 @@ class OfflineBot {
         const range = gunsOnly ? (sk.smartLoot ? 22 : 15) : gunRange;
         let best: Loot | undefined;
         let bestScore = this.lootTarget ? Math.max(0, this.scoreLoot(this.lootTarget) + 5) : 0;
-        const objs = this.game.grid.intersectCollider(collider.createCircle(p.pos, range));
+        const objs = this.claims.lootNear(p.pos, range);
         // on our way down to a bunker: only what's right on the way or really worth it, then down we go
         const ex = this.exploreTarget;
         const trip = !!ex && (ex.layer & 1) === 1 && (p.layer & 1) === 0;
         for (const o of objs) {
-            if (o.__type !== ObjectType.Loot) continue;
             if (o.destroyed || !util.sameLayer(o.layer, p.layer) || this.ignored.has(o.__id)) continue;
             if (gunsOnly && !this.armsUs(o.type)) continue;
             if (
@@ -3829,8 +3937,7 @@ class OfflineBot {
         // backpack upgrade, a much better gun)
         if (!best && !this.lootTarget && !gunsOnly && sk.smartLoot && !this.target) {
             const far = sk.lootRange * 1.7;
-            for (const o of this.game.grid.intersectCollider(collider.createCircle(p.pos, far))) {
-                if (o.__type !== ObjectType.Loot) continue;
+            for (const o of this.claims.lootNear(p.pos, far)) {
                 if (o.destroyed || !util.sameLayer(o.layer, p.layer) || this.ignored.has(o.__id)) continue;
                 if (v2.distance(p.pos, o.pos) <= range || this.lootValue(o) < 40) continue;
                 const score = this.scoreLoot(o) + 15;
@@ -3875,8 +3982,9 @@ class OfflineBot {
             ? this.scoreCrate(this.crateTarget, noGun) + placeScore(this.crateTarget) + (committed ? 25 : 5)
                 + (this.isPrize(this.crateTarget) ? v2.distance(p.pos, this.crateTarget.pos) * 1.2 : 0)
             : -Infinity;
-        for (const o of objs) {
-            if (o.__type !== ObjectType.Obstacle || o === this.crateTarget) continue;
+        // (every container drops loot, so the list of those is all we need to look through)
+        for (const o of this.comms.lootObstaclesNear(this.game, p.pos, range)) {
+            if (o === this.crateTarget || o.dead || v2.distance(p.pos, o.pos) > range + 8) continue;
             if (!util.sameLayer(o.layer, p.layer) || this.ignored.has(o.__id)) continue;
             const mine = !!this.sweep && o.parentBuilding === this.sweep;
             if ((v2.distance(p.pos, o.pos) > crateRange && !mine) || !this.isContainer(o)) continue;
@@ -4073,7 +4181,7 @@ class OfflineBot {
         // cellars and bunkers too (or the surface, from below), counting the walk by way of the stairs
         const otherFloor = p.layer < 2;
         const melee = GameObjectDefs.typeToDefSafe(p.weapons[WeaponSlot.Melee].type) as MeleeDef | undefined;
-        for (const o of comms.lootObstacles(this.game)) {
+        for (const o of comms.lootObstaclesNear(this.game, p.pos, range)) {
             if (v2.distance(o.pos, p.pos) > range) continue;
             if (!util.sameLayer(o.layer, p.layer) && !(otherFloor && o.layer < 2)) continue;
             if (this.ignored.has(o.__id) || !isLootContainerFor(o, melee)) continue;
@@ -4435,8 +4543,8 @@ class OfflineBot {
     breakerNear(wall: Obstacle): Loot | undefined {
         const p = this.player;
         const stone = !!obstacleDef(wall)?.stonePlated;
-        for (const o of this.game.grid.intersectCollider(collider.createCircle(p.pos, 40))) {
-            if (o.__type !== ObjectType.Loot || o.destroyed || !util.sameLayer(o.layer, p.layer)) continue;
+        for (const o of this.claims.lootNear(p.pos, 40)) {
+            if (o.destroyed || !util.sameLayer(o.layer, p.layer)) continue;
             if (this.pierces(o.type, stone)) return o;
         }
         return undefined;
@@ -8147,7 +8255,7 @@ class OfflineBot {
         const layer = this.player.layer;
         if (v2.distance(a, b) < 5 || map.isOnWater(a, layer)) return false;
         for (const t of [0.35, 0.7, 1]) {
-            if (map.isOnWater(v2.lerp(t, a, b), layer)) return true;
+            if (this.comms.onWater(this.game, v2.lerp(t, a, b), layer)) return true;
         }
         return false;
     }
@@ -8230,7 +8338,7 @@ class OfflineBot {
                     st = 3;
                 }
             }
-            if (st === 1 && this.game.map.isOnWater(pos, p.layer)) st = 4;
+            if (st === 1 && this.comms.onWater(this.game, pos, p.layer)) st = 4;
             navState[idx] = st;
             return st;
         };
@@ -8266,7 +8374,10 @@ class OfflineBot {
             if (cur === goalIdx) break;
             const cx = cur % NAV_SIZE;
             const cy = (cur - cx) / NAV_SIZE;
-            for (const [dx, dy, cost] of NAV_DIRS) {
+            for (let d = 0; d < 8; d++) {
+                const dx = NAV_DX[d];
+                const dy = NAV_DY[d];
+                const cost = NAV_COST[d];
                 const nx = cx + dx;
                 const ny = cy + dy;
                 if (nx < 0 || ny < 0 || nx >= NAV_SIZE || ny >= NAV_SIZE) continue;

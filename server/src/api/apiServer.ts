@@ -6,6 +6,7 @@ import { TeamMenu } from "../teamMenu.ts";
 import { GIT_VERSION } from "../utils/gitRevision.ts";
 import { defaultLogger, ServerLogger } from "../utils/logger.ts";
 import type { FindGamePrivateBody, FindGamePrivateRes } from "../utils/types.ts";
+import { HostRelay } from "./hostRelay.ts";
 
 class Region {
     data: (typeof Config)["regions"][string];
@@ -59,6 +60,8 @@ export class ApiServer {
     readonly logger = new ServerLogger("Server");
 
     teamMenu = new TeamMenu(this);
+    /** join codes for games hosted in people's browsers */
+    hostRelay = new HostRelay();
 
     regions = new Map<string, Region>();
 
@@ -75,6 +78,7 @@ export class ApiServer {
 
     init(app: Hono, upgradeWebSocket: UpgradeWebSocket) {
         this.teamMenu.init(app, upgradeWebSocket);
+        this.hostRelay.init(app, upgradeWebSocket);
     }
 
     getSiteInfo(): SiteInfoRes {

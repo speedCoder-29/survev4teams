@@ -15,18 +15,36 @@ export type OfflineToWorker =
         /** when the player filled in the level boxes: each custom bot's level, then every other bot's (see planBots) */
         plan?: BotPlan;
         joinToken: string;
+        /** a game hosted for other people (see client/src/host/): who's playing, and on which side */
+        hosted?: HostedSetup;
     }
-    | { type: "data"; data: ArrayBuffer }
+    // (`conn`: whose messages these are in a hosted game; 0 or left out is the person whose page this is)
+    | { type: "data"; data: ArrayBuffer; conn?: number }
     /** the player died: take over a living bot on their side (this one if possible) */
-    | { type: "takeover"; playerId: number }
-    | { type: "close" };
+    | { type: "takeover"; playerId: number; conn?: number }
+    /** one person left (hosted), or with no `conn` the whole match is over */
+    | { type: "close"; conn?: number };
 
 export type OfflineFromWorker =
     | { type: "open" }
-    | { type: "data"; data: ArrayBuffer }
+    | { type: "data"; data: ArrayBuffer; conn?: number }
     /** the player now controls this player (see takeover above) */
-    | { type: "takeover"; playerId: number }
-    | { type: "close"; reason: string };
+    | { type: "takeover"; playerId: number; conn?: number }
+    | { type: "close"; reason: string; conn?: number }
+    /** the match has finished and the worker can go */
+    | { type: "ended" };
+
+/** The people in a hosted game: each one's connection number (0 = the host), join token and team. */
+export interface HostedSetup {
+    players: Array<{
+        conn: number;
+        joinToken: string;
+        /** 0: wherever there's room. Faction maps: the side (1 red, 2 blue, 3 green, 4 orange); others: a squad number */
+        team: number;
+    }>;
+    /** squads the host put people in also get bots to fill the empty seats */
+    fillSquads: boolean;
+}
 
 export const OFFLINE_URL_PREFIX = "offline://";
 
@@ -134,6 +152,11 @@ export function isOfflineUrl(url: string) {
     return url.startsWith(OFFLINE_URL_PREFIX);
 }
 
+/** A worker running a whole match (a bot match, or a game hosted for friends). */
+export function createGameWorker(name = "survev-offline-game") {
+    return new Worker(new URL("./offlineWorker.ts", import.meta.url), { type: "module", name });
+}
+
 export class WorkerConnection extends Connection {
     private worker: Worker;
     private _state = ConnectionState.Connecting;
@@ -173,13 +196,12 @@ export class WorkerConnection extends Connection {
         }
         customBots = customBots.slice(0, botCount);
 
-        this.worker = new Worker(new URL("./offlineWorker.ts", import.meta.url), {
-            type: "module",
-            name: "survev-offline-game",
-        });
+        this.worker = createGameWorker();
 
         this.worker.onmessage = (e: MessageEvent<OfflineFromWorker>) => {
             const msg = e.data;
+            // (only ever one person here; a hosted game's worker is looked after by its HostSession)
+            if ("conn" in msg && msg.conn) return;
             switch (msg.type) {
                 case "open":
                     this._state = ConnectionState.Open;

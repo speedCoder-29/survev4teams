@@ -377,6 +377,26 @@ export class HashGrid<T extends Loot = Loot> {
 
         if (length < 2) return;
 
+        // a big pile in one cell (a death, a crate full of loot): every pair is a lot of pairs. Sorted left to right,
+        // each item only needs checking against the ones that start before it ends
+        if (length > 16) {
+            const sorted = loots.slice().sort((a, b) => a.pos.x - b.pos.x);
+            let maxRad = 0;
+            for (const l of sorted) maxRad = Math.max(maxRad, l.lootRad);
+            for (let i = 0; i < length; i++) {
+                const p1 = sorted[i];
+                const reach = p1.pos.x + p1.lootRad + maxRad;
+                for (let j = i + 1; j < length; j++) {
+                    const p2 = sorted[j];
+                    if (p2.pos.x > reach) break;
+                    if (comparator(p1, p2)) {
+                        resolver(p1, p2);
+                    }
+                }
+            }
+            return;
+        }
+
         for (let i = 0; i < length; i++) {
             const p1 = loots[i];
 

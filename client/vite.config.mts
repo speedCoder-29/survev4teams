@@ -87,6 +87,13 @@ export default defineConfig(({ mode }) => {
                 changeOrigin: true,
                 secure: false,
             },
+            // (the join code socket for games hosted in a browser: first, so the plain /api one doesn't take it)
+            "/api/host_ws": {
+                target: `http://${Config.apiServer.host}:${Config.apiServer.port}`,
+                changeOrigin: true,
+                secure: false,
+                ws: true,
+            },
             "/api": {
                 target: `http://${Config.apiServer.host}:${Config.apiServer.port}`,
                 changeOrigin: true,

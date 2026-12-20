@@ -136,6 +136,9 @@ const defaultConfig = {
     customBots: [] as Array<{ name: string; level: number; team?: number }>,
     customBotsOn: true,
 
+    /** the last settings used to host a game (see host/hostSession.ts) */
+    hostSettings: {} as { modeIdx?: number; bots?: number; botLevel?: number; fillSquads?: boolean },
+
     /** stronger promoted roles (for the bots too in offline matches) */
     buffedRoles: false,
     paramedicRole: false,
