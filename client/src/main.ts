@@ -50,6 +50,9 @@ import { ProfileUi } from "./ui/profileUi.ts";
 import { TeamMenu } from "./ui/teamMenu.ts";
 import { loadStaticDomImages } from "./ui/ui2.ts";
 
+/** how long the Play buttons keep trying while the game server wakes up */
+const WAKE_WAIT_MS = 90 * 1000;
+
 export class Application {
     nameInput = $("#player-name-input-solo");
     serverSelect = $("#server-select-main");
@@ -764,19 +767,29 @@ export class Application {
                 gameModeIdx,
             };
 
+            // the server sleeps when nobody's played for a while (free hosting) and takes up to a minute to wake:
+            // keep asking until it's up rather than giving up (bot matches are in the Offline box)
+            const wakeStart = Date.now();
             const tryQuickStartGameImpl = () => {
                 this.waitOnAccount(() => {
                     this.findGame(matchArgs, {
                         error: (err) => {
-                            // Servers unreachable or down: fall back to an offline match vs bots
-                            if (err === "find_game_failed") {
-                                console.warn("Game servers unreachable, starting offline match vs bots");
-                                this.startOfflineGame(gameModeIdx);
+                            if (err === "find_game_failed" && Date.now() - wakeStart < WAKE_WAIT_MS) {
+                                this.errorMessage = "Waking up the game server, this can take up to a minute...";
+                                this.refreshUi();
+                                setTimeout(tryQuickStartGameImpl, 3000);
                                 return;
                             }
                             this.onJoinGameError(err);
+                            if (err === "find_game_failed") {
+                                this.errorMessage =
+                                    "Couldn't reach the game server. Try again in a moment, or play vs bots in the Offline box.";
+                                this.refreshUi();
+                            }
                         },
                         success: (data) => {
+                            this.errorMessage = "";
+                            this.refreshUi();
                             this.joinGame(data);
                         },
                         ban: (ban) => {
