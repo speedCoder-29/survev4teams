@@ -220,7 +220,7 @@ export class Player implements AbstractObject {
     bodyContainer = new PIXI.Container();
 
     container = new PIXI.Container();
-    /** team marker on the collar patch in multifaction matches, so teams differ by shape as well as colour */
+    /** colour-blind setting: team marker on the collar patch in faction modes, so teams differ by shape too */
     teamShape = new PIXI.Graphics();
     teamShapeId = 0;
     nameText = createPlayerNameText();
@@ -1623,9 +1623,11 @@ export class Player implements AbstractObject {
             this.patchSprite.visible = false;
         }
 
-        // Team shape on the collar patch: red triangle, blue square, green circle, orange diamond.
-        // The patch art sits about 13 units off the body centre, so the shape goes there too.
-        const shapeTeam = map.multiFactionMode && !outfitDef.ghillie
+        // Colour-blind setting: a team shape on the collar patch (red triangle, blue square,
+        // green circle, orange diamond). The patch art sits about 13 units off the body centre.
+        const shapeTeam = playerBarn.colorblindShapes
+                && (map.factionMode || map.multiFactionMode)
+                && !outfitDef.ghillie
             ? playerBarn.getPlayerInfo(this.__id).teamId
             : 0;
         if (shapeTeam >= 1 && shapeTeam <= 4) {
@@ -2792,6 +2794,8 @@ export class PlayerBarn {
 
     playerStatus: Record<number, ClientPlayerStatus> = {};
     anonPlayerNames = false;
+    /** colour-blind setting: team shapes on the collar patch in faction modes */
+    colorblindShapes = false;
 
     /** players we've seen die this match (from kill messages), for "team eliminated" killfeed lines */
     killedIds = new Set<number>();

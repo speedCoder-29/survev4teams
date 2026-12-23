@@ -588,6 +588,13 @@ export class Application {
     }
 
     onConfigModified(key?: ConfigKey) {
+        if (key === "colorblindShapes" && this.game?.initialized) {
+            // takes effect straight away, mid-match too
+            const playerBarn = this.game.m_playerBarn;
+            playerBarn.colorblindShapes = this.config.get("colorblindShapes")!;
+            for (const player of playerBarn.playerPool.m_getPool()) player.visualsDirty = true;
+        }
+
         const muteAudio = this.config.get("muteAudio")!;
         if (muteAudio != this.audioManager.mute) {
             this.muteBtns.removeClass(muteAudio ? "audio-on-icon" : "audio-off-icon");

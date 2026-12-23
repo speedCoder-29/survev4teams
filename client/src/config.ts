@@ -96,6 +96,8 @@ export const BuildingEditorConfig = {
 
 const defaultConfig = {
     anonPlayerNames: false,
+    /** colour-blind setting: shapes on players' team patches in faction modes */
+    colorblindShapes: false,
     /** the dev editor panel (` key) in bot matches */
     editorInBotMatches: false,
     highResTex: true,
