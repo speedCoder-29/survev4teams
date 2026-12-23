@@ -387,7 +387,7 @@ export class UpdateMsg implements AbstractMsg {
                 }
                 s.writeBoolean(bullet.reflectCount > 0);
                 if (bullet.reflectCount > 0) {
-                    s.writeBits(bullet.reflectCount, 2);
+                    s.writeBits(bullet.reflectCount, 3);
                     s.writeUint16(bullet.reflectObjId);
                 }
                 s.writeBoolean(bullet.hasModifier);
@@ -609,7 +609,7 @@ export class UpdateMsg implements AbstractMsg {
                 bullet.reflectCount = 0;
                 bullet.reflectObjId = 0;
                 if (s.readBoolean()) {
-                    bullet.reflectCount = s.readBits(2);
+                    bullet.reflectCount = s.readBits(3);
                     bullet.reflectObjId = s.readUint16();
                 }
                 bullet.speedMult = 1;

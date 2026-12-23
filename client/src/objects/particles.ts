@@ -2064,6 +2064,25 @@ export const ParticleDefs: Record<string, ParticleDef> = {
             return util.rgbToInt(util.hsvToRgb(0, 0, util.random(0.9, 0.95)));
         },
     },
+    "22": {
+        image: ["part-shell-01.img"],
+        life: new Range(0.4, 0.6),
+        drag: new Range(3, 4),
+        rotVel: new Range(Math.PI * 3, Math.PI * 3),
+        scale: {
+            start: 0.05,
+            end: 0.03,
+            lerp: new Range(0, 1),
+        },
+        alpha: {
+            start: 1,
+            end: 0,
+            lerp: new Range(0.95, 1),
+        },
+        color: function() {
+            return util.rgbToInt(util.hsvToRgb(0.1, 0.45, util.random(0.85, 0.95)));
+        },
+    },
     "45acp": {
         image: ["part-shell-01.img"],
         life: new Range(0.5, 0.75),

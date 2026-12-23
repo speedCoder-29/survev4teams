@@ -104,6 +104,8 @@ export class LootBarn {
             preloadGun?: boolean;
             source?: "player" | "obstacle" | "map";
             ownerId?: number;
+            /** smart guns (iP1): who may pick this up, see Player.smartLockKey */
+            smartLockKey?: string;
         },
     ) {
         const {
@@ -132,6 +134,7 @@ export class LootBarn {
             dir,
             ownerId,
         );
+        loot.smartLockKey = options.smartLockKey ?? "";
         this._addLoot(loot);
 
         if (noSideAmmo) return;
@@ -254,6 +257,9 @@ export class Loot extends BaseGameObject {
     ownerId = 0;
 
     removeOwnerTicker = 0;
+
+    /** smart guns (iP1): "" = anyone, otherwise only players with this Player.smartLockKey */
+    smartLockKey = "";
 
     isOld = false;
 

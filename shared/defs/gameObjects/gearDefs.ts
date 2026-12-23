@@ -570,6 +570,21 @@ const AmmoDefs: Record<string, AmmoDef> = {
             pickup: "ammo_pickup_01",
         },
     },
+    "22": {
+        name: ".22",
+        type: "ammo",
+        special: true,
+        minStackSize: 15,
+        lootImg: {
+            sprite: "loot-ammo-box.img",
+            scale: 0.2,
+            tint: 0xff2c7c,
+            tintDark: 0xbf215d,
+        },
+        sound: {
+            pickup: "ammo_pickup_01",
+        },
+    },
     potato_ammo: {
         name: "Potato Ammo",
         type: "ammo",

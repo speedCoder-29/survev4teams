@@ -21,7 +21,16 @@ export interface BulletDef {
     onHit?: string;
     noDistAdj?: boolean;
     useExplosiveRoundsAlt?: boolean;
+    /** chance to ricochet off obstacles that don't normally reflect bullets (.22 rimfire) */
+    ricochetChance?: number;
+    /** overrides GameConfig.bullet.maxReflect for this bullet */
+    maxReflect?: number;
+    /** chance to skip off water once when the bullet runs out of range over water */
+    waterSkipChance?: number;
 }
+
+/** shared by the .22 bullets: bounce off wood and stone sometimes, off metal more often, skip on water */
+const rimfire = { ricochetChance: 0.15, maxReflect: 5, waterSkipChance: 0.12 } as const;
 
 export const BaseDefs: Record<string, BulletDef> = {
     bullet_mp5: {
@@ -959,6 +968,122 @@ export const BaseDefs: Record<string, BulletDef> = {
         tracerColor: "shrapnel",
         tracerWidth: 0.15,
         tracerLength: 0.4,
+    },
+
+    // .22 (and 5.7mm, which shares the .22 ammo in game)
+    bullet_1022: {
+        type: "bullet",
+        damage: 43,
+        obstacleDamage: 1,
+        falloff: 0.88,
+        speed: 159,
+        distance: 480,
+        variance: 0,
+        shrapnel: false,
+        tracerColor: "22",
+        tracerWidth: 0.08,
+        tracerLength: 0.9,
+        ...rimfire,
+    },
+    bullet_ar7: {
+        type: "bullet",
+        damage: 20,
+        obstacleDamage: 1,
+        falloff: 0.72,
+        speed: 128,
+        distance: 270,
+        variance: 0,
+        shrapnel: false,
+        tracerColor: "22",
+        tracerWidth: 0.08,
+        tracerLength: 0.85,
+        ...rimfire,
+    },
+    bullet_hdm: {
+        type: "bullet",
+        damage: 23,
+        obstacleDamage: 1,
+        falloff: 0.675,
+        speed: 75,
+        distance: 110,
+        variance: 0,
+        shrapnel: false,
+        tracerColor: "22",
+        tracerWidth: 0.07,
+        tracerLength: 0.7,
+        suppressed: true,
+        ...rimfire,
+    },
+    bullet_fiveseven: {
+        type: "bullet",
+        damage: 28,
+        obstacleDamage: 1,
+        falloff: 0.75,
+        speed: 120,
+        distance: 150,
+        variance: 0,
+        shrapnel: false,
+        tracerColor: "22",
+        tracerWidth: 0.08,
+        tracerLength: 0.8,
+        ...rimfire,
+    },
+    bullet_p90: {
+        type: "bullet",
+        damage: 17,
+        obstacleDamage: 1,
+        falloff: 0.83,
+        speed: 110,
+        distance: 160,
+        variance: 0,
+        shrapnel: false,
+        tracerColor: "22",
+        tracerWidth: 0.08,
+        tracerLength: 0.8,
+        ...rimfire,
+    },
+    bullet_snakeshot: {
+        type: "bullet",
+        damage: 2.5,
+        obstacleDamage: 1,
+        falloff: 0.18,
+        speed: 60,
+        distance: 37.5,
+        variance: 0,
+        shrapnel: false,
+        tracerColor: "22",
+        tracerWidth: 0.06,
+        tracerLength: 0.5,
+        useExplosiveRoundsAlt: true,
+        noDistAdj: true,
+    },
+    bullet_american180: {
+        type: "bullet",
+        damage: 5,
+        obstacleDamage: 1,
+        falloff: 0.55,
+        speed: 93,
+        distance: 40,
+        variance: 0,
+        shrapnel: false,
+        tracerColor: "22",
+        tracerWidth: 0.07,
+        tracerLength: 0.6,
+        ...rimfire,
+    },
+    bullet_ip1: {
+        type: "bullet",
+        damage: 44,
+        obstacleDamage: 1,
+        falloff: 0.7,
+        speed: 125,
+        distance: 140,
+        variance: 0,
+        shrapnel: false,
+        tracerColor: "22",
+        tracerWidth: 0.09,
+        tracerLength: 0.85,
+        ...rimfire,
     },
 };
 

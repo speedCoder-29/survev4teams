@@ -89,6 +89,15 @@ const mapDef: PartialMapDef = {
             { name: "scarssr", count: 1, weight: 0.06 },
             { name: "awc", count: 1, weight: 0.06 },
             { name: "sv98", count: 1, weight: 0.09 }, // ?
+            // .22, Savannah's signature ammo
+            { name: "ruger1022", count: 1, weight: 4 },
+            { name: "ar7", count: 1, weight: 4 },
+            { name: "hdm", count: 1, weight: 5 },
+            { name: "fiveseven", count: 1, weight: 3 },
+            { name: "marlin25mg", count: 1, weight: 3 },
+            { name: "p90", count: 1, weight: 1.5 },
+            { name: "american180", count: 1, weight: 0.4 },
+            { name: "ip1", count: 1, weight: 0.02 },
         ],
         tier_armor: [
             { name: "helmet01", count: 1, weight: 4 },
@@ -116,6 +125,9 @@ const mapDef: PartialMapDef = {
             { name: "scarssr", count: 1, weight: 0.075 },
             { name: "awc", count: 1, weight: 0.075 },
             { name: "sv98", count: 1, weight: 0.2 }, // ?
+            { name: "p90", count: 1, weight: 2 },
+            { name: "fiveseven", count: 1, weight: 1 },
+            { name: "american180", count: 1, weight: 1 },
         ],
         tier_airdrop_rare: [
             { name: "garand", count: 1, weight: 6 },
@@ -126,16 +138,20 @@ const mapDef: PartialMapDef = {
             { name: "sv98", count: 1, weight: 3 },
             { name: "scorpion", count: 1, weight: 5 }, // ?
             { name: "ots38_dual", count: 1, weight: 4.5 },
+            { name: "american180", count: 1, weight: 3 },
+            { name: "ip1", count: 1, weight: 2 },
         ],
         tier_ammo: [
             { name: "9mm", count: 30, weight: 3 },
             { name: "45acp", count: 30, weight: 3 },
+            { name: "22", count: 45, weight: 4 },
             { name: "762mm", count: 30, weight: 3 },
             { name: "556mm", count: 30, weight: 3 },
         ],
         tier_ammo_crate: [
             { name: "9mm", count: 30, weight: 3 },
             { name: "45acp", count: 30, weight: 3 },
+            { name: "22", count: 45, weight: 4 },
             { name: "762mm", count: 30, weight: 3 },
             { name: "556mm", count: 30, weight: 3 },
             { name: "308sub", count: 5, weight: 1 },
@@ -144,6 +160,7 @@ const mapDef: PartialMapDef = {
         tier_airdrop_ammo: [
             { name: "9mm", count: 30, weight: 3 },
             { name: "45acp", count: 30, weight: 3 },
+            { name: "22", count: 45, weight: 4 },
             { name: "762mm", count: 30, weight: 3 },
             { name: "556mm", count: 30, weight: 3 },
         ],
@@ -205,6 +222,29 @@ const mapDef: PartialMapDef = {
             { name: "bonus_45", count: 1, weight: 1 },
             { name: "high_velocity", count: 1, weight: 1 },
             { name: "amped_explosives", count: 1, weight: 1 },
+        ],
+        // the mystery crate (crate_mystery_sv)
+        tier_mystery_sv: [
+            { name: "ip1", count: 1, weight: 6 },
+            { name: "american180", count: 1, weight: 1.5 },
+            { name: "p90", count: 1, weight: 1 },
+            { name: "tachi", count: 1, weight: 1 },
+            { name: "tachi_gloriosa", count: 1, weight: 0.1 },
+        ],
+        tier_mystery_gear_sv: [
+            { name: "chest03", count: 1, weight: 2 },
+            { name: "helmet03", count: 1, weight: 2 },
+            { name: "backpack03", count: 1, weight: 1 },
+            { name: "8xscope", count: 1, weight: 1 },
+            { name: "15xscope", count: 1, weight: 0.1 },
+        ],
+        tier_mystery_perks_sv: [
+            { name: "splinter", count: 1, weight: 1 },
+            { name: "windwalk", count: 1, weight: 1 },
+            { name: "firepower", count: 1, weight: 1 },
+            { name: "ap_rounds", count: 1, weight: 1 },
+            { name: "high_velocity", count: 1, weight: 1 },
+            { name: "scavenger_adv", count: 1, weight: 1 },
         ],
     },
     mapGen: {
@@ -280,6 +320,7 @@ const mapDef: PartialMapDef = {
                 crate_02sv: 6,
                 crate_03: 10,
                 crate_21b: 3,
+                crate_mystery_sv: 1,
                 bush_01sv: 48,
                 tree_01sv: 48,
                 hedgehog_01: 24,

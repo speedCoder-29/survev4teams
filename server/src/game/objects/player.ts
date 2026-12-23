@@ -4050,6 +4050,14 @@ export class Player extends BaseGameObject {
                 {
                     amountLeft = 0;
 
+                    // smart guns only work for whoever picked them up first and their team
+                    if (def.smartLock && obj.smartLockKey && obj.smartLockKey !== this.smartLockKey()) {
+                        pickupMsg.type = net.PickupMsgType.SmartLocked;
+                        this.pickupTicker = 0.5;
+                        this.client.sendMsg(net.MsgType.Pickup, pickupMsg);
+                        return;
+                    }
+
                     const freeGunSlot = this.getFreeGunSlot(obj);
                     pickupMsg.type = freeGunSlot.cause;
                     let newGunIdx = freeGunSlot.slot;
@@ -4122,6 +4130,9 @@ export class Player extends BaseGameObject {
                     }
 
                     this.weaponManager.setWeapon(newGunIdx, gunType, newAmmo);
+                    if (def.smartLock) {
+                        this.weapons[newGunIdx].smartLockKey = obj.smartLockKey || this.smartLockKey();
+                    }
 
                     // always select primary slot if melee is selected
                     if (
@@ -4434,14 +4445,25 @@ export class Player extends BaseGameObject {
         this.game.playerBarn.addEmote("emote_loot", this.__id, chosenWeaponType);
     }
 
-    dropLoot(type: string, count = 1, useCountForAmmo?: boolean) {
+    dropLoot(type: string, count = 1, useCountForAmmo?: boolean, smartLockKey?: string) {
         this.mobileDropTicker = 3;
         this.game.lootBarn.addLoot(type, this.pos, this.layer, count, {
             useCountForAmmo,
             pushSpeed: util.random(7.5, 11),
             dir: v2.neg(this.dir),
             source: "player",
+            smartLockKey,
         });
+    }
+
+    /**
+     * Who counts as "you and your teammates" for smart guns like the iP1:
+     * your faction, your squad, or just you in solo.
+     */
+    smartLockKey(): string {
+        if (this.game.map.factionMode) return `t${this.teamId}`;
+        if (this.group) return `g${this.groupId}`;
+        return `p${this.__id}`;
     }
 
     dropArmor(item: string): boolean {

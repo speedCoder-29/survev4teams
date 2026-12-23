@@ -50,6 +50,8 @@ export class WeaponManager {
         ammo: number;
         cooldown: number;
         recoilTime: number;
+        /** smart guns (iP1): the team it's locked to, see Player.smartLockKey */
+        smartLockKey?: string;
     }> = [];
 
     scheduledReload = false;
@@ -271,6 +273,7 @@ export class WeaponManager {
         this.weapons[idx].type = type;
         this.weapons[idx].cooldown = 0;
         this.weapons[idx].ammo = ammo;
+        this.weapons[idx].smartLockKey = undefined;
         if (weaponDef?.type === "gun") {
             this.weapons[idx].recoilTime = weaponDef.recoilTime;
         }
@@ -634,9 +637,9 @@ export class WeaponManager {
 
         if (weaponDef.isDual) {
             item = item.replace("_dual", "");
-            this.player.dropLoot(item, 0, true);
+            this.player.dropLoot(item, 0, true, weap.smartLockKey);
         }
-        this.player.dropLoot(item, amountToDrop, true);
+        this.player.dropLoot(item, amountToDrop, true, weap.smartLockKey);
         this.player.weapsDirty = true;
     }
 

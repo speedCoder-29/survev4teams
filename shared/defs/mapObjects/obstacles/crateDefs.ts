@@ -1187,6 +1187,19 @@ export const CrateDefs: Record<string, ObstacleDef> = {
         img: { sprite: "map-crate-21.img" },
         sound: { explode: "crate_break_01" },
     }),
+    // Savannah's mystery crate: a tougher cloud crate with high-tier gear, most often the iP1
+    crate_mystery_sv: createCrate({
+        health: 200,
+        loot: [
+            tierLoot("tier_mystery_sv", 1, 1),
+            tierLoot("tier_mystery_gear_sv", 2, 3),
+            tierLoot("tier_mystery_perks_sv", 2, 2),
+        ],
+        map: { display: true, color: 0xff2c7c, scale: 0.875 },
+        terrain: { grass: true, beach: false },
+        img: { sprite: "map-crate-mystery-sv.img" },
+        sound: { explode: "crate_break_01" },
+    }),
     crate_22: createCrate({
         health: 140,
         loot: [
