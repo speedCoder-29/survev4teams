@@ -79,6 +79,32 @@ function createPlayerNameText() {
     return nameText;
 }
 
+/**
+ * red triangle, blue square, green circle, orange diamond, centred on 0,0.
+ * Filled with the team colour; the thick dark border keeps it visible on the collar patch.
+ */
+function drawTeamShape(gfx: PIXI.Graphics, teamId: number) {
+    const s = 5;
+    gfx.clear();
+    gfx.lineStyle(2, 0x000000, 0.9);
+    gfx.beginFill(GameConfig.teamColors[teamId - 1], 1);
+    switch (teamId) {
+        case GameConfig.FactionTeam.Red:
+            gfx.drawPolygon([0, -s * 1.1, s * 1.05, s * 0.75, -s * 1.05, s * 0.75]);
+            break;
+        case GameConfig.FactionTeam.Blue:
+            gfx.drawRect(-s * 0.85, -s * 0.85, s * 1.7, s * 1.7);
+            break;
+        case GameConfig.FactionTeam.Green:
+            gfx.drawCircle(0, 0, s * 0.9);
+            break;
+        default:
+            gfx.drawPolygon([0, -s * 1.15, s, 0, 0, s * 1.15, -s, 0]);
+            break;
+    }
+    gfx.endFill();
+}
+
 function createSprite() {
     const sprite = new PIXI.Sprite();
     sprite.texture = PIXI.Texture.EMPTY;
@@ -194,6 +220,9 @@ export class Player implements AbstractObject {
     bodyContainer = new PIXI.Container();
 
     container = new PIXI.Container();
+    /** team marker on the collar patch in multifaction matches, so teams differ by shape as well as colour */
+    teamShape = new PIXI.Graphics();
+    teamShapeId = 0;
     nameText = createPlayerNameText();
     auraContainer = new PIXI.Container();
     auraCircle = createSprite();
@@ -388,6 +417,8 @@ export class Player implements AbstractObject {
         this.bodyContainer.addChild(this.steelskinSprite);
         this.bodyContainer.addChild(this.hipSprite);
         this.bodyContainer.addChild(this.patchSprite);
+        this.teamShape.visible = false;
+        this.bodyContainer.addChild(this.teamShape);
         this.bodyContainer.addChild(this.bodyEffectSprite);
         this.bodyContainer.addChild(this.handLContainer);
         this.bodyContainer.addChild(this.handRContainer);
@@ -1590,6 +1621,22 @@ export class Player implements AbstractObject {
             }
         } else {
             this.patchSprite.visible = false;
+        }
+
+        // Team shape on the collar patch: red triangle, blue square, green circle, orange diamond.
+        // The patch art sits about 13 units off the body centre, so the shape goes there too.
+        const shapeTeam = map.multiFactionMode && !outfitDef.ghillie
+            ? playerBarn.getPlayerInfo(this.__id).teamId
+            : 0;
+        if (shapeTeam >= 1 && shapeTeam <= 4) {
+            if (this.teamShapeId != shapeTeam) {
+                this.teamShapeId = shapeTeam;
+                drawTeamShape(this.teamShape, shapeTeam);
+            }
+            this.teamShape.position.set(0, -12.5);
+            this.teamShape.visible = true;
+        } else {
+            this.teamShape.visible = false;
         }
 
         // Hands
