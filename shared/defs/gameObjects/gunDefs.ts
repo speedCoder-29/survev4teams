@@ -606,6 +606,7 @@ export const BaseDefs: Record<string, GunDef> = {
         name: "CMMG Dissent BR4",
         type: "gun",
         quality: 0,
+        noPotatoSwap: true,
         fireMode: "single",
         caseTiming: "shoot",
         ammo: "556mm",

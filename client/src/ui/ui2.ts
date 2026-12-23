@@ -1658,6 +1658,7 @@ export class UiManager2 {
             [PickupMsgType.BetterItemEquipped]: "game-better-item-equipped",
             [PickupMsgType.GunCannotFire]: "game-gun-cannot-fire",
             [PickupMsgType.MaxPerks]: "game-max-perks",
+            [PickupMsgType.OutfitCannotEquip]: "game-outfit-cannot-equip",
             [PickupMsgType.SmartLocked]: "game-smart-locked",
         };
         const key = typeMap[type] || typeMap[PickupMsgType.Full];

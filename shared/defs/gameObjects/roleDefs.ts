@@ -247,6 +247,13 @@ export const RoleDefs: Record<string, RoleDef> = {
             backpack: "backpack03",
             helmet: "helmet03_lt",
             chest: "chest03",
+            outfit: (teamcolor: FactionTeam) =>
+                ({
+                    [FactionTeam.Red]: "outfitRedSoldier",
+                    [FactionTeam.Blue]: "outfitBlueSoldier",
+                    [FactionTeam.Green]: "outfitGreenSoldier",
+                    [FactionTeam.Orange]: "outfitOrangeSoldier",
+                })[teamcolor],
             inventory: {
                 "4xscope": 1,
                 bandage: 10,
@@ -277,6 +284,13 @@ export const RoleDefs: Record<string, RoleDef> = {
             backpack: "backpack03",
             helmet: "helmet04_medic",
             chest: "chest03",
+            outfit: (teamcolor: FactionTeam) =>
+                ({
+                    [FactionTeam.Red]: "outfitRedSoldier",
+                    [FactionTeam.Blue]: "outfitBlueSoldier",
+                    [FactionTeam.Green]: "outfitGreenSoldier",
+                    [FactionTeam.Orange]: "outfitOrangeSoldier",
+                })[teamcolor],
             inventory: {
                 "4xscope": 1,
                 bandage: 30,
@@ -361,6 +375,13 @@ export const RoleDefs: Record<string, RoleDef> = {
             backpack: "backpack03",
             helmet: "helmet03_marksman",
             chest: "chest03",
+            outfit: (teamcolor: FactionTeam) =>
+                ({
+                    [FactionTeam.Red]: "outfitRedSoldier",
+                    [FactionTeam.Blue]: "outfitBlueSoldier",
+                    [FactionTeam.Green]: "outfitGreenSoldier",
+                    [FactionTeam.Orange]: "outfitOrangeSoldier",
+                })[teamcolor],
             inventory: {
                 "8xscope": 1,
                 bandage: 5,
@@ -385,6 +406,13 @@ export const RoleDefs: Record<string, RoleDef> = {
             backpack: "backpack03",
             helmet: "helmet03_recon",
             chest: "chest03",
+            outfit: (teamcolor: FactionTeam) =>
+                ({
+                    [FactionTeam.Red]: "outfitRedSoldier",
+                    [FactionTeam.Blue]: "outfitBlueSoldier",
+                    [FactionTeam.Green]: "outfitGreenSoldier",
+                    [FactionTeam.Orange]: "outfitOrangeSoldier",
+                })[teamcolor],
             inventory: {
                 "4xscope": 1,
                 soda: 6,
@@ -416,6 +444,13 @@ export const RoleDefs: Record<string, RoleDef> = {
             backpack: "backpack03",
             helmet: "helmet03_grenadier",
             chest: "chest03",
+            outfit: (teamcolor: FactionTeam) =>
+                ({
+                    [FactionTeam.Red]: "outfitRedSoldier",
+                    [FactionTeam.Blue]: "outfitBlueSoldier",
+                    [FactionTeam.Green]: "outfitGreenSoldier",
+                    [FactionTeam.Orange]: "outfitOrangeSoldier",
+                })[teamcolor],
             inventory: {
                 mirv: 10,
                 frag: 15,
@@ -441,6 +476,13 @@ export const RoleDefs: Record<string, RoleDef> = {
             backpack: "backpack03",
             helmet: "helmet03_bugler",
             chest: "chest03",
+            outfit: (teamcolor: FactionTeam) =>
+                ({
+                    [FactionTeam.Red]: "outfitRedSoldier",
+                    [FactionTeam.Blue]: "outfitBlueSoldier",
+                    [FactionTeam.Green]: "outfitGreenSoldier",
+                    [FactionTeam.Orange]: "outfitOrangeSoldier",
+                })[teamcolor],
             inventory: {
                 "4xscope": 1,
                 bandage: 5,
