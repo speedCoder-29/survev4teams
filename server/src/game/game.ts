@@ -5,7 +5,7 @@ import { math } from "../../../shared/utils/math.ts";
 import { Config } from "../config.ts";
 import { ServerLogger } from "../utils/logger.ts";
 import { type FindGamePrivateBody, type ServerGameConfig } from "../utils/types.ts";
-import { AntiCheat } from "./antiCheat.ts";
+import { AntiCheat, type AntiCheatPrior, type AntiCheatRecord } from "./antiCheat.ts";
 import { BotFiller } from "./botFiller.ts";
 import { ClientBarn } from "./client.ts";
 import { GameModeManager } from "./gameModeManager.ts";
@@ -39,6 +39,8 @@ export interface JoinTokenData {
         /** faction modes: put the player on this side (FactionTeam) instead of the smallest one (offline custom bots) */
         teamId?: number;
     };
+    /** what the anti-cheat remembers about them from earlier matches */
+    priorSuspicion?: AntiCheatPrior;
 }
 
 export interface SpectateTokenData {
@@ -416,7 +418,10 @@ export class Game {
         }
     }
 
-    addJoinTokens(tokens: FindGamePrivateBody["playerData"], autoFill: boolean) {
+    addJoinTokens(
+        tokens: Array<FindGamePrivateBody["playerData"][number] & { priorSuspicion?: AntiCheatPrior }>,
+        autoFill: boolean,
+    ) {
         const groupData = {
             playerCount: tokens.length,
             groupHashToJoin: "",
@@ -433,6 +438,7 @@ export class Game {
                     findGameIp: token.ip,
                     loadout: token.loadout,
                     quests: token.quests,
+                    priorSuspicion: token.priorSuspicion,
                 },
             });
         }
@@ -466,6 +472,8 @@ export class Game {
     updateData() {}
     protected _saveGameToDatabase() {}
     sendQuestProgress(_userId: string, _progress: Array<{ id: string; delta: number }>) {}
+    /** passes a high anti-cheat score on to the game server, for the player's next match (see AntiCheatMemory) */
+    recordAntiCheat(_rec: AntiCheatRecord) {}
 
     /**
      * Steps the game X seconds in the future

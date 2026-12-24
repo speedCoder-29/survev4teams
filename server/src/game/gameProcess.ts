@@ -10,6 +10,7 @@ import { logErrorToWebhook } from "../utils/logger.ts";
 import { HTTPRateLimit, WebSocketRateLimit } from "../utils/rateLimit.ts";
 import type { SaveGameBody } from "../utils/types.ts";
 import { uwsHelpers } from "../utils/uwsHelpers.ts";
+import type { AntiCheatRecord } from "./antiCheat.ts";
 import type { Client } from "./client.ts";
 import { Game } from "./game.ts";
 import { type ProcessMsg, ProcessMsgType } from "./ipcTypes.ts";
@@ -201,6 +202,10 @@ class ServerGame extends Game {
 
     override sendQuestProgress(userId: string, progress: Array<{ id: string; delta: number }>) {
         sendQuestProgress(userId, progress);
+    }
+
+    override recordAntiCheat(rec: AntiCheatRecord) {
+        sendMsg({ type: ProcessMsgType.AntiCheatRecord, ...rec });
     }
 }
 

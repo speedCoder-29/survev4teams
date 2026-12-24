@@ -12,6 +12,7 @@
  *  - trigger  firing the instant a slowly moving crosshair touches a target, over and over
  *  - esp      following or hitting players hidden in bushes, smoke, under roofs or on another floor
  *  - macro    clicks spaced with machine-perfect timing
+ *  - spin     shots landing on target while the aim spins round and round (a "spinbot")
  *
  * Mobile players are judged differently. Their joysticks move and aim in any direction, the aim can
  * jump across in a single frame, pushing the aim stick *is* the shot, and when the aim stick is let go
@@ -24,6 +25,11 @@
  * ANTICHEAT_WEBHOOK_URL if set). Crossing `kickScore` disconnects them, but only when
  * ANTICHEAT_ACTION=kick, because aim heuristics can never be 100% certain. Packet floods are the one
  * exception: they're kicked straight away since they're an attack on the server, not a judgement call.
+ *
+ * Leaving doesn't wipe the slate: once someone's score gets high, the game server remembers their account
+ * and address for a while (antiCheatMemory.ts), and their next match starts with part of it as a floor
+ * the score can't decay below. The floor is always under `reportScore`, so it never reports anyone on
+ * its own; it just takes less fresh evidence the second time.
  *
  * Reports name the player, account and game, never the IP: moderators can look that up through the
  * private /get_player_ip route and ban with /ban_ip or /ban_account.
@@ -62,7 +68,7 @@ const env: Record<string, string | undefined> = typeof process !== "undefined" &
     ? process.env
     : {};
 
-export type AntiCheatCategory = "packets" | "flood" | "aimlock" | "snap" | "trigger" | "esp" | "macro";
+export type AntiCheatCategory = "packets" | "flood" | "aimlock" | "snap" | "trigger" | "esp" | "macro" | "spin";
 
 export const AntiCheatSettings = {
     enabled: env.ANTICHEAT_ENABLED !== "false",
@@ -99,6 +105,7 @@ export const AntiCheatSettings = {
         trigger: 30,
         esp: 35,
         macro: 20,
+        spin: 35,
     } satisfies Record<AntiCheatCategory, number>,
 
     aim: {
@@ -145,7 +152,47 @@ export const AntiCheatSettings = {
         /** spacing between clicks varying less than this (std dev / mean) is too regular for a hand */
         maxVariation: 0.03,
     },
+    spin: {
+        /**
+         * Aim turning round this many times a second, all the same way, over the second before a shot.
+         * People do spin for fun, but they don't hit anything while they're at it.
+         */
+        turnsPerSecond: 2,
+        lookbackMs: 1000,
+        /** the last moment before the shot is left out: that's where a spinbot turns onto the target */
+        ignoreLastMs: 80,
+        /** shots on target, and how many of them fired mid-spin get flagged */
+        window: 20,
+        flagCount: 6,
+    },
+    /** what a player's next match starts with, after a high score in this one */
+    repeat: {
+        rememberMinutes: 30,
+        /** recorded once the score gets this high */
+        recordScore: 25,
+        /** share of their highest score that carries over, plus this much for each time they were kicked */
+        carry: 0.5,
+        perKick: 15,
+        /** the most that carries over: under reportScore, so a floor alone never reports anyone */
+        maxFloor: 45,
+    },
 };
+
+/** What a game server remembers about someone between matches (see antiCheatMemory.ts). */
+export interface AntiCheatPrior {
+    /** the highest score they reached */
+    score: number;
+    /** how many times they were kicked */
+    kicks: number;
+}
+
+export interface AntiCheatRecord {
+    userId: string | null;
+    ip: string;
+    score: number;
+    /** this record is for a kick */
+    kicked: boolean;
+}
 
 //
 // Helpers
@@ -290,8 +337,13 @@ class Suspect {
     evidence: string[] = [];
     reported = false;
     kicked = false;
-    /** joined on a phone/tablet or sends joystick input */
+    /** joined on a phone/tablet, or most of their recent input is joystick input */
     mobile = false;
+    /** which of the recent inputs were joystick input */
+    touchInputs = new Tally(64);
+    /** carried over from earlier matches: the score doesn't decay below it */
+    floor = 0;
+    priorKicks = 0;
 
     aim = new Ring<AimSample>(128);
     lastPressAt = 0;
@@ -310,6 +362,9 @@ class Suspect {
     lastSeen = new WeakMap<Player, number>();
     hiddenTrack = new Ring<number>(512);
     hiddenHits = new Tally(AntiCheatSettings.esp.hitWindow);
+    spinShots = new Tally(AntiCheatSettings.spin.window);
+    /** the highest score passed on to the game server's memory, so the same score isn't sent twice */
+    recordedScore = 0;
 }
 
 //
@@ -445,8 +500,11 @@ export class AntiCheat {
     }
 
     private recordInput(player: Player, s: Suspect, msg: net.InputMsg, now: number) {
-        // touch clients mark every input as joystick input
-        if (msg.touchMoveActive || player.isMobile) s.mobile = true;
+        // touch clients mark every input as joystick input. Joining as mobile costs them view distance, so
+        // that's trusted; otherwise it has to be most of their input (one stray touch packet would
+        // otherwise switch the snap, trigger and spin checks off for the rest of the match)
+        s.touchInputs.add(msg.touchMoveActive);
+        s.mobile = player.isMobile || s.touchInputs.ratio >= 0.5;
 
         const dir = v2.normalizeSafe(msg.toMouseDir);
         const angle = angleOf(dir);
@@ -482,6 +540,24 @@ export class AntiCheat {
         if (!target) return;
         const { enemy, error, radius, dist } = target;
         const norm = error / radius;
+
+        // spin: on target while the aim was spinning round (not on mobile: circling the aim stick fires
+        // all round, and some of it hits)
+        if (norm <= 1 && !s.mobile) {
+            const rate = this.spinRate(s);
+            s.spinShots.add(rate >= AntiCheatSettings.spin.turnsPerSecond);
+            if (s.spinShots.full && s.spinShots.count >= AntiCheatSettings.spin.flagCount) {
+                this.flag(
+                    player,
+                    "spin",
+                    AntiCheatSettings.weights.spin,
+                    `${s.spinShots.count}/${s.spinShots.size} shots on target while the aim spun (${
+                        rate.toFixed(1)
+                    } turns/s just now)`,
+                );
+                s.spinShots.clear();
+            }
+        }
 
         // aimlock: dead-center on a moving target, once per target per 250ms
         const speed = this.speedOf(enemy, now);
@@ -557,6 +633,35 @@ export class AntiCheat {
                 }
             }
         }
+    }
+
+    /**
+     * How many times a second the aim went round, all one way, over the second before now (leaving out
+     * the last moment, where a spinbot turns onto its target). 0 when there isn't enough aim to tell.
+     */
+    private spinRate(s: Suspect): number {
+        const cfg = AntiCheatSettings.spin;
+        const current = s.aim.latest();
+        if (!current) return 0;
+        const end = current.t - cfg.ignoreLastMs;
+        const start = end - cfg.lookbackMs;
+        let net = 0;
+        let newer: AimSample | undefined;
+        let first = end;
+        let last = start;
+        for (const sample of s.aim.newest()) {
+            if (sample.t < start) break;
+            if (sample.t <= end) {
+                if (newer && newer.t <= end) net += math.angleDiff(sample.angle, newer.angle);
+                first = Math.min(first, sample.t);
+                last = Math.max(last, sample.t);
+            }
+            newer = sample;
+        }
+        // (most of the second has to be covered, or a few far-apart samples could add up to anything)
+        const span = last - first;
+        if (span < cfg.lookbackMs * 0.7) return 0;
+        return Math.abs(net) / (Math.PI * 2) / (span / 1000);
     }
 
     /** the enemy the shot was aimed at, if the aim was on (or leading) their hitbox */
@@ -685,8 +790,8 @@ export class AntiCheat {
             const player = client.player;
             if (!player || !this.isHuman(player)) continue;
             const s = this.suspects.get(player);
-            if (!s || s.score <= 0) continue;
-            s.score = Math.max(0, s.score - AntiCheatSettings.decayPerSecond * dt);
+            if (!s || s.score <= s.floor) continue;
+            s.score = Math.max(s.floor, s.score - AntiCheatSettings.decayPerSecond * dt);
         }
 
         this.espTicker -= dt;
@@ -826,6 +931,40 @@ export class AntiCheat {
     // Scoring, reports and kicks
     //
 
+    /**
+     * Someone who scored high in an earlier match (in the last half hour or so) starts this one with part
+     * of it as a floor (see AntiCheatSettings.repeat).
+     */
+    carryOver(player: Player, prior: AntiCheatPrior | undefined) {
+        if (!this.enabled || !prior || !this.isHuman(player)) return;
+        const cfg = AntiCheatSettings.repeat;
+        const floor = Math.min(prior.score * cfg.carry + prior.kicks * cfg.perKick, cfg.maxFloor);
+        if (floor <= 0) return;
+        const s = this.suspect(player);
+        s.floor = floor;
+        s.priorKicks = prior.kicks;
+        s.score = Math.max(s.score, floor);
+        s.recordedScore = prior.score;
+        s.evidence.push(
+            `[repeat] earlier match: score ${Math.round(prior.score)}${
+                prior.kicks ? `, kicked ${prior.kicks}x` : ""
+            }; starts at ${Math.round(floor)}`,
+        );
+        this.game.logger.debug(`Anti-cheat: "${player.name}" starts at ${Math.round(floor)} (earlier matches)`);
+    }
+
+    /** tells the game server about a high score (or a kick), for their next match */
+    private remember(player: Player, s: Suspect, kicked: boolean) {
+        if (!kicked && (s.score < AntiCheatSettings.repeat.recordScore || s.score <= s.recordedScore + 5)) return;
+        s.recordedScore = Math.max(s.recordedScore, s.score);
+        this.game.recordAntiCheat({
+            userId: player.client.userId,
+            ip: player.client.findGameIp,
+            score: s.score,
+            kicked,
+        });
+    }
+
     flag(player: Player, category: AntiCheatCategory, amount: number, detail: string) {
         const s = this.suspect(player);
         s.score += amount;
@@ -847,6 +986,9 @@ export class AntiCheat {
         ) {
             this.report(player, s, "kicked");
             this.kick(player.client, player, "invalid_packet", category);
+            this.remember(player, s, true);
+        } else {
+            this.remember(player, s, false);
         }
     }
 
@@ -869,6 +1011,9 @@ export class AntiCheat {
             userId: player.client.userId,
             score: Math.round(s.score),
             reasons: Object.fromEntries(Object.entries(s.reasons).map(([k, v]) => [k, Math.round(v)])),
+            /** carried over from earlier matches */
+            floor: Math.round(s.floor),
+            priorKicks: s.priorKicks,
             shots: s.shots,
             hits: s.hits,
             evidence: [...s.evidence],
@@ -881,7 +1026,9 @@ export class AntiCheat {
         const header = `"${player.name}" ${what} — score ${summary.score} (${reasons})`;
         const where = `game ${this.game.id} (map ${this.game.map.mapId})${
             summary.userId ? `, account ${summary.userId}` : ""
-        }, ${summary.hits}/${summary.shots} shots hit`;
+        }, ${summary.hits}/${summary.shots} shots hit${
+            summary.floor ? `, started at ${summary.floor} from earlier matches` : ""
+        }${summary.priorKicks ? ` (kicked ${summary.priorKicks}x before)` : ""}`;
 
         this.game.logger.warn(`Anti-cheat: ${header}; ${where}\n  ${s.evidence.join("\n  ")}`);
 

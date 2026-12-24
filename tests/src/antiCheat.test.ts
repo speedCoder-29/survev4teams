@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Config } from "../../server/src/config.ts";
 import { AntiCheatSettings } from "../../server/src/game/antiCheat.ts";
+import { AntiCheatMemory } from "../../server/src/game/antiCheatMemory.ts";
 import type { Game } from "../../server/src/game/game.ts";
 import type { Player } from "../../server/src/game/objects/player.ts";
 import { ClientSocket } from "../../server/src/game/socket.ts";
 import { GameConfig, TeamMode } from "../../shared/gameConfig.ts";
 import * as net from "../../shared/net/net.ts";
 import type { GameWsDisconnectReason } from "../../shared/types/api.ts";
+import { math } from "../../shared/utils/math.ts";
 import { v2, type Vec2 } from "../../shared/utils/v2.ts";
 import { createGame } from "./gameTestHelpers.ts";
 
@@ -137,6 +139,7 @@ test("Anti-cheat: a human tracking the same target is not flagged", () => {
     expect(score(game, shooter.player, "aimlock")).toBe(0);
     expect(score(game, shooter.player, "trigger")).toBe(0);
     expect(score(game, shooter.player, "snap")).toBe(0);
+    expect(score(game, shooter.player, "spin")).toBe(0);
 });
 
 test("Anti-cheat: perfectly timed clicking is flagged as a macro, human clicking isn't", () => {
@@ -272,4 +275,128 @@ test("Anti-cheat: a mobile player's aim following their movement doesn't count a
     const suspect = (game.antiCheat as any).suspects.get(shooter.player);
     expect(suspect.mobile).toBe(true);
     expect(suspect.aim.latest().followsMove).toBe(true);
+});
+
+/** aim at this angle (radians), the way the client sends it */
+function aimInput(angle: number, extra: Partial<net.InputMsg> = {}): Partial<net.InputMsg> {
+    return { toMouseDir: v2.create(Math.cos(angle), Math.sin(angle)), toMouseLen: 20, ...extra };
+}
+
+test("Anti-cheat: a spinbot (aim spinning round, turning onto the target to shoot) is flagged", () => {
+    const { game, shooter, target, center } = duel();
+    giveGun(shooter.player, "m9");
+    let angle = 0;
+    for (let t = 0; t < 12; t += TICK) {
+        strafe(target, t, center);
+        shooter.player.weapons[GameConfig.WeaponSlot.Primary].ammo = 15;
+        // 4 turns a second, and every quarter second one input on the target with the trigger pulled
+        angle += Math.PI * 2 * 4 * TICK;
+        const shoot = Math.round(t / TICK) % 25 === 0;
+        const toTarget = v2.sub(target.pos, shooter.player.pos);
+        sendInput(
+            game,
+            shooter.socket,
+            shoot
+                ? aimInput(Math.atan2(toTarget.y, toTarget.x), { shootStart: true, shootHold: true })
+                : aimInput(angle),
+        );
+        step(game);
+    }
+    expect(score(game, shooter.player, "spin")).toBeGreaterThan(0);
+});
+
+test("Anti-cheat: spinning for fun isn't flagged, and neither is turning round to shoot someone", () => {
+    const { game, shooter, target, center } = duel();
+    giveGun(shooter.player, "m9");
+    let angle = 0;
+    for (let t = 0; t < 30; t += TICK) {
+        strafe(target, t, center);
+        shooter.player.weapons[GameConfig.WeaponSlot.Primary].ammo = 15;
+        const toTarget = v2.sub(target.pos, shooter.player.pos);
+        const at = Math.atan2(toTarget.y, toTarget.x);
+        // 5 seconds out of every 10: spin round (and fire away, mostly at nothing);
+        // the rest: a quick turn round onto the target, aim a moment, then shoot
+        const phase = t % 10;
+        if (phase < 5) {
+            angle += Math.PI * 2 * 3 * TICK;
+            const click = Math.round(t / TICK) % 20 === 0;
+            sendInput(game, shooter.socket, aimInput(angle, { shootStart: click, shootHold: click }));
+        } else {
+            const turning = Math.min((phase - 5) / 0.4, 1);
+            const aim = angle + math.angleDiff(angle, at) * turning;
+            const click = phase > 5.6 && Math.round(t / TICK) % 30 === 0;
+            sendInput(game, shooter.socket, aimInput(aim, { shootStart: click, shootHold: click }));
+            if (turning >= 1) angle = at;
+        }
+        step(game);
+    }
+    const summary = game.antiCheat.summary(shooter.player)!;
+    expect(summary.shots).toBeGreaterThan(50);
+    expect(score(game, shooter.player, "spin")).toBe(0);
+});
+
+test("Anti-cheat: someone who scored high in an earlier match starts this one with part of it", () => {
+    const { game, shooter } = duel();
+    const recorded: unknown[] = [];
+    game.recordAntiCheat = (rec) => recorded.push(rec);
+    // earlier: score 80 and kicked once -> half of 80, plus 15 for the kick, capped under the report score
+    game.antiCheat.carryOver(shooter.player, { score: 80, kicks: 1 });
+    const cfg = AntiCheatSettings.repeat;
+    expect(cfg.maxFloor).toBeLessThan(AntiCheatSettings.reportScore);
+    expect(score(game, shooter.player)).toBe(cfg.maxFloor);
+
+    // it doesn't decay away, and on its own it never reports anyone
+    step(game, 120);
+    expect(score(game, shooter.player)).toBe(cfg.maxFloor);
+    expect(warn).not.toHaveBeenCalled();
+
+    // so a little fresh evidence is enough this time
+    game.antiCheat.flag(shooter.player, "macro", AntiCheatSettings.weights.macro, "test");
+    const reported = warn.mock.calls.map((args: unknown[]) => args.join(" ")).join("\n");
+    expect(reported).toContain("suspected of cheating");
+    expect(reported).toContain("kicked 1x before");
+    // the game server already has their 80; it hears again once they go past it, for the match after this
+    expect(recorded).toEqual([]);
+    for (let i = 0; i < 2; i++) game.antiCheat.flag(shooter.player, "macro", AntiCheatSettings.weights.macro, "test");
+    expect(recorded).toEqual([
+        expect.objectContaining({ score: cfg.maxFloor + AntiCheatSettings.weights.macro * 3, kicked: false }),
+    ]);
+
+    // a clean record carries nothing; bots never do
+    const other = makeHuman(game, v2.create(10, 10));
+    game.antiCheat.carryOver(other.player, undefined);
+    expect(score(game, other.player)).toBe(0);
+    const bot = game.playerBarn.addTestPlayer({ pos: v2.create(20, 20) });
+    game.antiCheat.carryOver(bot, { score: 90, kicks: 2 });
+    expect(game.antiCheat.summary(bot)).toBeUndefined();
+});
+
+test("Anti-cheat memory: kept by account and by address for half an hour, kicks add up", () => {
+    let now = 0;
+    const memory = new AntiCheatMemory(30 * 60 * 1000, () => now);
+    memory.record({ userId: "acct", ip: "1.2.3.4", score: 60, kicked: false });
+    memory.record({ userId: "acct", ip: "1.2.3.4", score: 40, kicked: true });
+    expect(memory.priorFor("acct", "9.9.9.9")).toEqual({ score: 60, kicks: 1 });
+    // logged out, same address
+    expect(memory.priorFor(null, "1.2.3.4")).toEqual({ score: 60, kicks: 1 });
+    // a new account from a new address in the same session: found by the address it shares
+    memory.record({ userId: "alt", ip: "1.2.3.4", score: 30, kicked: true });
+    expect(memory.priorFor("alt", "5.5.5.5")).toEqual({ score: 60, kicks: 2 });
+    expect(memory.priorFor("someone", "8.8.8.8")).toBeUndefined();
+    now += 31 * 60 * 1000;
+    expect(memory.priorFor("acct", "1.2.3.4")).toBeUndefined();
+});
+
+test("Anti-cheat: one stray touch packet doesn't make a mouse player count as mobile", () => {
+    const { game, shooter } = duel();
+    const suspect = () => (game.antiCheat as any).suspects.get(shooter.player);
+    sendInput(game, shooter.socket, { toMouseDir: v2.create(1, 0), toMouseLen: 10, touchMoveActive: true });
+    for (let i = 0; i < 40; i++) {
+        sendInput(game, shooter.socket, { toMouseDir: v2.create(1, 0), toMouseLen: 10 + (i % 2) });
+    }
+    expect(suspect().mobile).toBe(false);
+    // joined on a phone: mobile whatever they send
+    shooter.player.isMobile = true;
+    sendInput(game, shooter.socket, { toMouseDir: v2.create(1, 0), toMouseLen: 10 });
+    expect(suspect().mobile).toBe(true);
 });

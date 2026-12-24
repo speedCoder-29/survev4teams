@@ -1,6 +1,7 @@
 import type { MapDefKey } from "../../../shared/defs/mapDefs.ts";
 import type { TeamMode } from "../../../shared/gameConfig.ts";
 import type { FindGamePrivateBody, ServerGameConfig } from "../utils/types.ts";
+import type { AntiCheatPrior, AntiCheatRecord } from "./antiCheat.ts";
 import type { SpectateTokenData } from "./game.ts";
 
 export interface GameData {
@@ -29,6 +30,8 @@ export enum ProcessMsgType {
     UpdateData,
     AddJoinToken,
     AddSpectateToken,
+    /** a match tells the game server about someone the anti-cheat scored high (see AntiCheatMemory) */
+    AntiCheatRecord,
 }
 
 export interface CreateGameMsg {
@@ -45,10 +48,17 @@ export interface UpdateDataMsg extends GameData {
     type: ProcessMsgType.UpdateData;
 }
 
+/** a player joining, with what the anti-cheat remembers about them from earlier matches */
+export type JoinTokenPlayer = FindGamePrivateBody["playerData"][number] & { priorSuspicion?: AntiCheatPrior };
+
 export interface AddJoinTokenMsg {
     type: ProcessMsgType.AddJoinToken;
     autoFill: boolean;
-    tokens: FindGamePrivateBody["playerData"];
+    tokens: JoinTokenPlayer[];
+}
+
+export interface AntiCheatRecordMsg extends AntiCheatRecord {
+    type: ProcessMsgType.AntiCheatRecord;
 }
 
 export interface AddSpectateTokenMsg {
@@ -62,4 +72,5 @@ export type ProcessMsg =
     | KeepAliveMsg
     | UpdateDataMsg
     | AddJoinTokenMsg
-    | AddSpectateTokenMsg;
+    | AddSpectateTokenMsg
+    | AntiCheatRecordMsg;

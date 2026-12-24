@@ -77,6 +77,7 @@ export class ClientBarn {
 
         const player = this.game.playerBarn.addPlayer(client, joinMsg, joinData);
         client.player = player;
+        this.game.antiCheat.carryOver(player, joinData.priorSuspicion);
 
         return client;
     }

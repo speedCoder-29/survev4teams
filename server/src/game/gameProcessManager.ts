@@ -6,6 +6,7 @@ import { util } from "../../../shared/utils/util.ts";
 import { Config } from "../config.ts";
 import { ServerLogger } from "../utils/logger.ts";
 import { type FindGamePrivateBody, type ServerGameConfig, type SpectateGamePrivateBody } from "../utils/types.ts";
+import { AntiCheatMemory } from "./antiCheatMemory.ts";
 import type { SpectateTokenData } from "./game.ts";
 import { type GameData, type ProcessMsg, ProcessMsgType } from "./ipcTypes.ts";
 
@@ -110,6 +111,9 @@ export class GameProcess {
                     this.state = ProcState.Idle;
                 }
                 break;
+            case ProcessMsgType.AntiCheatRecord:
+                this.manager.antiCheatMemory.record(msg);
+                break;
         }
     }
 
@@ -137,10 +141,11 @@ export class GameProcess {
     }
 
     addJoinTokens(tokens: FindGamePrivateBody["playerData"], autoFill: boolean) {
+        const memory = this.manager.antiCheatMemory;
         this.send({
             type: ProcessMsgType.AddJoinToken,
             autoFill,
-            tokens,
+            tokens: tokens.map((t) => ({ ...t, priorSuspicion: memory.priorFor(t.userId, t.ip) })),
         });
         this.avaliableSlots--;
     }
@@ -159,6 +164,8 @@ export class GameProcessManager {
     readonly processes: GameProcess[] = [];
 
     readonly logger = new ServerLogger("Game Process Manager");
+    /** who the anti-cheat scored high lately, so leaving a match doesn't wipe the slate */
+    readonly antiCheatMemory = new AntiCheatMemory();
 
     private readonly _freePorts: number[] = [];
 
