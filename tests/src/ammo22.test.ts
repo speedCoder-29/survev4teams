@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Loot } from "../../server/src/game/objects/loot.ts";
 import { GunDefs } from "../../shared/defs/gameObjects/gunDefs.ts";
 import { MapObjectDefs } from "../../shared/defs/register.ts";
@@ -7,23 +7,8 @@ import { v2 } from "../../shared/utils/v2.ts";
 import { createGame } from "./gameTestHelpers.ts";
 import "./testHelpers.ts";
 
-// The smart lock and its RFID watch aren't switched on for any gun right now (Supernova's iP1 has
-// neither), so these tests turn them on for the iP1 to keep the mechanism working for when it is.
-const smartGuns = ["ip1", "ip1_dual"] as const;
-const savedSmart = smartGuns.map((t) => ({ smartLock: GunDefs[t].smartLock, perk: GunDefs[t].perk }));
-beforeEach(() => {
-    for (const t of smartGuns) {
-        GunDefs[t].smartLock = true;
-        GunDefs[t].perk = "rfid_watch";
-    }
-});
-
 afterEach(() => {
     vi.restoreAllMocks();
-    smartGuns.forEach((t, i) => {
-        GunDefs[t].smartLock = savedSmart[i].smartLock;
-        GunDefs[t].perk = savedSmart[i].perk;
-    });
 });
 
 function dropLoot(game: ReturnType<typeof createGame>, type: string, pos = v2.create(0, 0)): Loot {
