@@ -4293,6 +4293,8 @@ export class Player extends BaseGameObject {
                 pushSpeed: util.random(4, 4.5),
                 dir: v2.neg(this.dir),
                 noSideAmmo: true,
+                // a smart gun (iP1) put back on the ground stays locked
+                smartLockKey: lootToAdd === obj.type ? obj.smartLockKey : undefined,
             });
         }
 

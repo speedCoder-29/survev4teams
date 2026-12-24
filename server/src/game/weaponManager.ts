@@ -251,15 +251,21 @@ export class WeaponManager {
             this.player.setDirty();
         }
 
-        const newPerk = weaponDef && "perk" in weaponDef ? weaponDef.perk : "";
-        const oldDef = GameObjectDefs.typeToDefSafe(this.weapons[idx].type);
-        const oldPerk = oldDef && "perk" in oldDef ? oldDef.perk : "";
+        const perkOf = (weapType: string) => {
+            const def = GameObjectDefs.typeToDefSafe(weapType);
+            return def && "perk" in def ? def.perk ?? "" : "";
+        };
+        const newPerk = perkOf(type);
+        const oldPerk = perkOf(this.weapons[idx].type);
+        // a perk granted by two held guns (iP1 + Dual iP1) is only held once,
+        // and stays until the last of them goes
+        const otherSlotGrants = (perk: string) => this.weapons.some((w, i) => i !== idx && perkOf(w.type) === perk);
 
-        if (oldPerk && oldPerk !== newPerk) {
+        if (oldPerk && oldPerk !== newPerk && !otherSlotGrants(oldPerk)) {
             this.player.removePerk(oldPerk);
             this.player.setDirty();
         }
-        if (newPerk && newPerk !== oldPerk) {
+        if (newPerk && newPerk !== oldPerk && !otherSlotGrants(newPerk)) {
             this.player.addPerk(newPerk);
             this.player.setDirty();
         }
@@ -635,11 +641,13 @@ export class WeaponManager {
             amountToDrop = res.remaining;
         }
 
+        // smart guns (iP1) the holder didn't pick up (potato swaps, loadouts) lock to them when dropped
+        const smartLockKey = weaponDef.smartLock ? weap.smartLockKey || this.player.smartLockKey() : undefined;
         if (weaponDef.isDual) {
             item = item.replace("_dual", "");
-            this.player.dropLoot(item, 0, true, weap.smartLockKey);
+            this.player.dropLoot(item, 0, true, smartLockKey);
         }
-        this.player.dropLoot(item, amountToDrop, true, weap.smartLockKey);
+        this.player.dropLoot(item, amountToDrop, true, smartLockKey);
         this.player.weapsDirty = true;
     }
 

@@ -53,6 +53,51 @@ describe(".22 ammo", () => {
         expect(teammate.weapons[tSlot].smartLockKey).toBe(owner.smartLockKey());
     });
 
+    test("a locked iP1 that bounces back to the ground stays locked", () => {
+        const game = createGame(TeamMode.Squad, "test_normal");
+        const groupA = game.playerBarn.addGroup(false);
+        const owner = game.playerBarn.addTestPlayer({ group: groupA });
+        const teammate = game.playerBarn.addTestPlayer({ group: groupA });
+
+        owner.pickupLoot(dropLoot(game, "ip1", owner.pos));
+        owner.weaponManager.dropGun(gunSlot(owner, "ip1"));
+        const dropped = game.lootBarn.loots.findLast((l) => l.type === "ip1" && !l.destroyed)!;
+
+        // the teammate already holds a Dual iP1 in their hands, so the pickup puts it back down
+        teammate.weaponManager.setWeapon(GameConfig.WeaponSlot.Primary, "ip1_dual", 0);
+        teammate.weaponManager.setWeapon(GameConfig.WeaponSlot.Secondary, "mp5", 0);
+        teammate.weaponManager.setCurWeapIndex(GameConfig.WeaponSlot.Primary);
+        teammate.pickupTicker = 0;
+        teammate.pickupLoot(dropped);
+        expect(dropped.destroyed).toBe(true);
+        const putBack = game.lootBarn.loots.findLast((l) => l.type === "ip1" && !l.destroyed)!;
+        expect(putBack).toBeDefined();
+        expect(putBack.smartLockKey).toBe(owner.smartLockKey());
+    });
+
+    test("an iP1 the holder never picked up (potato swap, loadout) locks to them when dropped", () => {
+        const game = createGame(TeamMode.Solo, "test_normal");
+        const holder = game.playerBarn.addTestPlayer({});
+        holder.weaponManager.setWeapon(GameConfig.WeaponSlot.Primary, "ip1_dual", 0);
+        holder.weaponManager.dropGun(GameConfig.WeaponSlot.Primary);
+        const dropped = game.lootBarn.loots.filter((l) => l.type === "ip1" && !l.destroyed);
+        expect(dropped.length).toBe(2);
+        for (const l of dropped) expect(l.smartLockKey).toBe(holder.smartLockKey());
+    });
+
+    test("two iP1s give one RFID watch, kept until the last one goes", () => {
+        const game = createGame(TeamMode.Solo, "test_normal");
+        const p = game.playerBarn.addTestPlayer({});
+        const watches = () => p.perks.filter((perk) => perk.type === "rfid_watch").length;
+        p.weaponManager.setWeapon(GameConfig.WeaponSlot.Primary, "ip1_dual", 0);
+        p.weaponManager.setWeapon(GameConfig.WeaponSlot.Secondary, "ip1", 0);
+        expect(watches()).toBe(1);
+        p.weaponManager.dropGun(GameConfig.WeaponSlot.Secondary);
+        expect(watches()).toBe(1);
+        p.weaponManager.dropGun(GameConfig.WeaponSlot.Primary);
+        expect(watches()).toBe(0);
+    });
+
     test("other guns aren't locked", () => {
         const game = createGame(TeamMode.Solo, "test_normal");
         const a = game.playerBarn.addTestPlayer({});

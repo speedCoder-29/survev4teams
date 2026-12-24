@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from "vitest";
 import { Main } from "../../shared/defs/maps/baseDefs.ts";
 import { GameConfig, GasMode } from "../../shared/gameConfig.ts";
 import * as net from "../../shared/net/net.ts";
-import { ObjectType } from "../../shared/net/objectSerializeFns.ts";
+import { ObjectSerializeFns, ObjectType } from "../../shared/net/objectSerializeFns.ts";
 import type { AABB, Circle } from "../../shared/utils/coldet.ts";
 import { collider } from "../../shared/utils/collider.ts";
 import { util } from "../../shared/utils/util.ts";
@@ -179,9 +179,10 @@ test("Update Msg", () => {
             targetId: util.randomInt(10, 1 << 10),
         },
         inventoryDirty: true,
+        // every item at its largest bag size, so counts past 511 (.22 holds 750) round-trip
         inventory: Object.keys(GameConfig.bagSizes).reduce(
             (obj, key) => {
-                obj[key] = util.randomInt(0, 255);
+                obj[key] = Math.max(...GameConfig.bagSizes[key as keyof typeof GameConfig.bagSizes]);
                 return obj;
             },
             {} as Record<string, number>,
@@ -190,8 +191,9 @@ test("Update Msg", () => {
         weapsDirty: true,
         weapons: Array.from({ length: GameConfig.WeaponSlot.Count }, () => {
             return {
-                type: "m9",
-                ammo: util.randomInt(0, 255),
+                type: "american180",
+                // the American-180's extended mag holds 275
+                ammo: util.randomInt(256, 1023),
             };
         }),
         curWeapIdx: 0,
@@ -260,4 +262,26 @@ test("Update Msg", () => {
     expect(outMsg.explosions).toStrictEqual(inMsg.explosions.map((e) => {
         return { ...e, pos: { x: expect.closeTo(e.pos.x, 1), y: expect.closeTo(e.pos.y, 1) } };
     }));
+});
+
+test("Loot count past 255", () => {
+    // a dead player's whole ammo stack drops as one loot (up to 750 .22)
+    const fns = ObjectSerializeFns[ObjectType.Loot];
+    const s = new net.BitStream(new ArrayBuffer(fns.serializedFullSize));
+    const inData = {
+        type: "22",
+        count: 750,
+        layer: 1,
+        isOld: false,
+        isPreloadedGun: false,
+        ownerId: 1234,
+    };
+    fns.serializeFull(s, inData as Parameters<typeof fns.serializeFull>[1]);
+    s.index = 0;
+    const outData = {} as Record<string, unknown>;
+    fns.deserializeFull(s, outData as Parameters<typeof fns.deserializeFull>[1]);
+    expect(outData.type).toBe("22");
+    expect(outData.count).toBe(750);
+    expect(outData.layer).toBe(1);
+    expect(outData.ownerId).toBe(1234);
 });

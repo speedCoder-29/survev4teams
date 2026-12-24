@@ -3693,6 +3693,8 @@ class OfflineBot {
 
         switch (def.type) {
             case "gun": {
+                // smart guns (iP1) locked to another team can't be picked up
+                if ((def as GunDef).smartLock && loot.smartLockKey && loot.smartLockKey !== p.smartLockKey()) return 0;
                 const hasGun = GUN_SLOTS.some((s) => gunDef(p.weapons[s].type));
                 const freeSlot = GUN_SLOTS.some((s) => !p.weapons[s].type);
                 const dual = GUN_SLOTS.some((s) => p.weapons[s].type === loot.type && (def as GunDef).dualWieldType);
