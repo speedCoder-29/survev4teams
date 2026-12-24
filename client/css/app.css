@@ -7703,6 +7703,34 @@ input [type="image"]:focus {
     cursor: pointer;
 }
 
+#bot-team-size {
+    display: flex;
+    gap: 4px;
+    margin: 2px 0 4px;
+}
+
+#bot-team-size .team-size-btn {
+    flex: 1;
+    height: 26px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.3);
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: bold;
+    line-height: 26px;
+    text-align: center;
+    cursor: pointer;
+    user-select: none;
+}
+
+#bot-team-size .team-size-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+#bot-team-size .team-size-btn.on {
+    background: #50af4b;
+}
+
 #bot-match-options .bot-level-head > span:first-child {
     width: auto;
     flex: 1;

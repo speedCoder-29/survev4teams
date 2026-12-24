@@ -1271,6 +1271,10 @@
                                         id="bot-mode-select"
                                         class="server-select menu-option btn-hollow btn-hollow-selected"
                                     ></select>
+                                    <div
+                                        id="bot-team-size"
+                                        title="Team size: on your own, in a duo or in a squad of four (faction modes are always squads)"
+                                    ></div>
                                     <div class="bot-match-row bot-level-head">
                                         <span>Bots per level</span>
                                         <span id="bot-total" class="bot-match-value"></span>
@@ -2358,6 +2362,10 @@
                             <label>
                                 <span>Mode</span>
                                 <select id="host-mode"></select>
+                            </label>
+                            <label id="host-team-size-row" title="Team size (faction modes are always squads)">
+                                <span>Teams</span>
+                                <select id="host-team-size"></select>
                             </label>
                             <label title="Bots added on top of the people (they fill empty squad seats first)">
                                 <span>Bots</span>

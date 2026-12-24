@@ -4,7 +4,7 @@
 
 import { type MapDefKey, MapDefs } from "../../../shared/defs/mapDefs.ts";
 import { Connection, ConnectionState } from "../../../shared/net/connection.ts";
-import { BALANCED_BOT_LEVEL, BOT_MATCH_MODES, MAX_MATCH_PLAYERS } from "../offline/offlineModes.ts";
+import { BALANCED_BOT_LEVEL, MAX_MATCH_PLAYERS, resolveBotMode, shownBotPick } from "../offline/offlineModes.ts";
 import {
     createGameWorker,
     type HostedSetup,
@@ -25,6 +25,8 @@ export const MAX_LOBBY_PLAYERS = 100;
 export interface HostSettings {
     /** index into BOT_MATCH_MODES */
     modeIdx: number;
+    /** solo, duo or squad (faction modes: always their own; see resolveBotMode) */
+    teamMode: number;
     bots: number;
     /** 1-10, or BALANCED_BOT_LEVEL for a mix */
     botLevel: number;
@@ -55,8 +57,8 @@ export interface LobbyState {
 const FACTION_NAMES = ["Red", "Blue", "Green", "Orange"];
 
 /** The teams people can be put on in a mode: faction sides, or numbered squads. None in solo. */
-export function teamChoices(modeIdx: number): Array<{ value: number; label: string }> {
-    const mode = BOT_MATCH_MODES[modeIdx] ?? BOT_MATCH_MODES[0];
+export function teamChoices(set: Pick<HostSettings, "modeIdx" | "teamMode">): Array<{ value: number; label: string }> {
+    const mode = resolveBotMode(set.modeIdx, set.teamMode);
     const def = MapDefs[mode.mapName as MapDefKey];
     if (def?.gameMode.factionMode) {
         const n = Math.min(def.gameMode.factions ?? 2, FACTION_NAMES.length);
@@ -73,10 +75,11 @@ export function teamChoices(modeIdx: number): Array<{ value: number; label: stri
 }
 
 export function cleanSettings(s: Partial<HostSettings> | undefined): HostSettings {
-    const modeIdx = Math.floor(Number(s?.modeIdx));
+    const pick = shownBotPick(Math.floor(Number(s?.modeIdx)), Number(s?.teamMode));
     const level = Math.round(Number(s?.botLevel));
     return {
-        modeIdx: modeIdx >= 0 && modeIdx < BOT_MATCH_MODES.length ? modeIdx : 0,
+        modeIdx: pick.modeIdx,
+        teamMode: pick.teamMode,
         bots: Math.min(Math.max(0, Math.floor(Number(s?.bots) || 0)), MAX_MATCH_PLAYERS - 1),
         botLevel: level >= 1 && level <= BALANCED_BOT_LEVEL ? level : BALANCED_BOT_LEVEL,
         fillSquads: s?.fillSquads !== false,
@@ -274,11 +277,11 @@ export class HostSession {
     }
 
     setSettings(s: Partial<HostSettings>) {
-        const before = this.settings.modeIdx;
+        const before = this.settings;
         this.settings = cleanSettings({ ...this.settings, ...s });
         // other teams in the new mode: everyone back to auto
-        if (this.settings.modeIdx !== before) {
-            const max = teamChoices(this.settings.modeIdx).length - 1;
+        if (this.settings.modeIdx !== before.modeIdx || this.settings.teamMode !== before.teamMode) {
+            const max = teamChoices(this.settings).length - 1;
             if (this.hostTeam > max) this.hostTeam = 0;
             for (const g of this.guests.values()) if (g.team > max) g.team = 0;
         }
@@ -293,14 +296,14 @@ export class HostSession {
 
     /** Everyone shared out evenly over the sides (or squads, as few as fit everyone), in a random order. */
     randomTeams() {
-        const choices = teamChoices(this.settings.modeIdx).filter((c) => c.value > 0);
+        const choices = teamChoices(this.settings).filter((c) => c.value > 0);
         if (!choices.length) return;
         const ids = [0, ...this.guests.keys()];
         for (let i = ids.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             [ids[i], ids[j]] = [ids[j], ids[i]];
         }
-        const mode = BOT_MATCH_MODES[this.settings.modeIdx];
+        const mode = resolveBotMode(this.settings.modeIdx, this.settings.teamMode);
         const faction = !!MapDefs[mode.mapName as MapDefKey]?.gameMode.factionMode;
         // squads: as many as it takes to seat everyone, at least two (so there's someone to fight)
         const n = faction
@@ -323,8 +326,8 @@ export class HostSession {
     /** Starts the match: everyone whose link is up comes in. */
     startMatch() {
         if (this.worker) return;
-        const mode = BOT_MATCH_MODES[this.settings.modeIdx] ?? BOT_MATCH_MODES[0];
-        const teamsCount = teamChoices(this.settings.modeIdx).length;
+        const mode = resolveBotMode(this.settings.modeIdx, this.settings.teamMode);
+        const teamsCount = teamChoices(this.settings).length;
         const teamOf = (t: number) => (teamsCount ? t : 0);
         this.tokens.clear();
         const players: HostedSetup["players"] = [{ conn: 0, joinToken: randomToken(), team: teamOf(this.hostTeam) }];

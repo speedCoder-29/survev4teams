@@ -6,38 +6,79 @@ import { TeamMode } from "../../../shared/gameConfig.ts";
 export interface BotMatchMode {
     label: string;
     mapName: MapDefKey;
+    /** the team size it starts on (faction modes: always this) */
     teamMode: TeamMode;
+    /** not in the menus any more: kept so a pick saved from before still means the same (see resolveBotMode) */
+    hidden?: boolean;
 }
 
+// Every mode but the faction ones can be played solo, duo or squad: the team size is picked on its own
+// (TEAM_SIZES), so the names don't say it.
 export const BOT_MATCH_MODES: BotMatchMode[] = [
-    { label: "Solo", mapName: "main", teamMode: TeamMode.Solo },
-    { label: "Duo", mapName: "main", teamMode: TeamMode.Duo },
-    { label: "Squad", mapName: "main", teamMode: TeamMode.Squad },
+    { label: "Normal", mapName: "main", teamMode: TeamMode.Solo },
+    { label: "Duo", mapName: "main", teamMode: TeamMode.Duo, hidden: true },
+    { label: "Squad", mapName: "main", teamMode: TeamMode.Squad, hidden: true },
     { label: "50v50", mapName: "faction", teamMode: TeamMode.Squad },
     { label: "25v25v25v25", mapName: "faction_multi", teamMode: TeamMode.Squad },
     { label: "Winter 25v25v25v25", mapName: "faction_multi_snow", teamMode: TeamMode.Squad },
-    { label: "Woods (Solo)", mapName: "woods", teamMode: TeamMode.Solo },
-    { label: "Desert (Solo)", mapName: "desert", teamMode: TeamMode.Solo },
-    { label: "Savannah (Solo)", mapName: "savannah", teamMode: TeamMode.Solo },
-    { label: "Snow (Solo)", mapName: "snow", teamMode: TeamMode.Solo },
-    { label: "Potato (Solo)", mapName: "potato", teamMode: TeamMode.Solo },
+    { label: "Woods", mapName: "woods", teamMode: TeamMode.Solo },
+    { label: "Desert", mapName: "desert", teamMode: TeamMode.Solo },
+    { label: "Savannah", mapName: "savannah", teamMode: TeamMode.Solo },
+    { label: "Snow", mapName: "snow", teamMode: TeamMode.Solo },
+    { label: "Potato", mapName: "potato", teamMode: TeamMode.Solo },
     // new modes go at the end: the menu remembers the picked mode by its position
     { label: "50v50 Potato", mapName: "faction_potato", teamMode: TeamMode.Squad },
     { label: "Spring 25v25v25v25", mapName: "faction_multi_spring", teamMode: TeamMode.Squad },
     { label: "Potato 25v25v25v25", mapName: "faction_multi_potato", teamMode: TeamMode.Squad },
-    { label: "Spring (Solo)", mapName: "main_spring", teamMode: TeamMode.Solo },
-    { label: "Summer (Solo)", mapName: "main_summer", teamMode: TeamMode.Solo },
-    { label: "Remnant (Solo)", mapName: "remnant", teamMode: TeamMode.Solo },
-    { label: "Halloween (Solo)", mapName: "halloween", teamMode: TeamMode.Solo },
-    { label: "Cobalt (Solo)", mapName: "cobalt", teamMode: TeamMode.Solo },
-    { label: "Turkey (Solo)", mapName: "turkey", teamMode: TeamMode.Solo },
-    { label: "Birthday (Solo)", mapName: "birthday", teamMode: TeamMode.Solo },
-    { label: "Beach (Solo)", mapName: "beach", teamMode: TeamMode.Solo },
-    { label: "Potato Spring (Solo)", mapName: "potato_spring", teamMode: TeamMode.Solo },
-    { label: "Woods Snow (Solo)", mapName: "woods_snow", teamMode: TeamMode.Solo },
-    { label: "Woods Spring (Solo)", mapName: "woods_spring", teamMode: TeamMode.Solo },
-    { label: "Woods Summer (Solo)", mapName: "woods_summer", teamMode: TeamMode.Solo },
+    { label: "Spring", mapName: "main_spring", teamMode: TeamMode.Solo },
+    { label: "Summer", mapName: "main_summer", teamMode: TeamMode.Solo },
+    { label: "Remnant", mapName: "remnant", teamMode: TeamMode.Solo },
+    { label: "Halloween", mapName: "halloween", teamMode: TeamMode.Solo },
+    { label: "Cobalt", mapName: "cobalt", teamMode: TeamMode.Solo },
+    { label: "Turkey", mapName: "turkey", teamMode: TeamMode.Solo },
+    { label: "Birthday", mapName: "birthday", teamMode: TeamMode.Solo },
+    { label: "Beach", mapName: "beach", teamMode: TeamMode.Solo },
+    { label: "Potato Spring", mapName: "potato_spring", teamMode: TeamMode.Solo },
+    { label: "Woods Snow", mapName: "woods_snow", teamMode: TeamMode.Solo },
+    { label: "Woods Spring", mapName: "woods_spring", teamMode: TeamMode.Solo },
+    { label: "Woods Summer", mapName: "woods_summer", teamMode: TeamMode.Solo },
 ];
+
+export const TEAM_SIZES: Array<{ teamMode: TeamMode; label: string }> = [
+    { teamMode: TeamMode.Solo, label: "Solo" },
+    { teamMode: TeamMode.Duo, label: "Duo" },
+    { teamMode: TeamMode.Squad, label: "Squad" },
+];
+
+/** Faction modes have their own sides (squads of 4 on each); every other mode can be solo, duo or squad. */
+export function teamSizePickable(modeIdx: number): boolean {
+    const mode = BOT_MATCH_MODES[modeIdx] ?? BOT_MATCH_MODES[0];
+    return !MapDefs[mode.mapName]?.gameMode.factionMode;
+}
+
+/**
+ * A pick from the menu as it's shown there: an old hidden entry ("Duo", "Squad") becomes the one shown for its map,
+ * with its team size.
+ */
+export function shownBotPick(modeIdx: number, teamMode?: number): { modeIdx: number; teamMode: TeamMode } {
+    const idx = modeIdx >= 0 && modeIdx < BOT_MATCH_MODES.length ? modeIdx : 0;
+    const mode = BOT_MATCH_MODES[idx];
+    if (mode.hidden) {
+        const shown = BOT_MATCH_MODES.findIndex((m) => !m.hidden && m.mapName === mode.mapName);
+        return { modeIdx: Math.max(shown, 0), teamMode: mode.teamMode };
+    }
+    const size = TEAM_SIZES.find((s) => s.teamMode === teamMode);
+    return { modeIdx: idx, teamMode: size?.teamMode ?? mode.teamMode };
+}
+
+/** The match to play: the mode picked, at the team size picked (faction modes keep their own). */
+export function resolveBotMode(modeIdx: number, teamMode?: number): BotMatchMode {
+    const pick = shownBotPick(modeIdx, teamMode);
+    const mode = BOT_MATCH_MODES[pick.modeIdx];
+    if (!teamSizePickable(pick.modeIdx)) return mode;
+    const size = TEAM_SIZES.find((s) => s.teamMode === pick.teamMode)!;
+    return { ...mode, teamMode: size.teamMode, label: `${mode.label} (${size.label})` };
+}
 
 /**
  * Most players an offline match can hold, on any map (the worker raises the map's own limit to fit).

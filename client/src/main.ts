@@ -23,7 +23,16 @@ import { helpers } from "./helpers.ts";
 import { HOSTED_URL_PREFIX } from "./host/hostSession.ts";
 import { InputHandler } from "./input.ts";
 import { InputBinds, InputBindUi } from "./inputBinds.ts";
-import { BALANCED_BOT_LEVEL, BOT_MATCH_MODES, defaultBotsFor, LAG_WARNING_BOTS } from "./offline/offlineModes.ts";
+import {
+    BALANCED_BOT_LEVEL,
+    BOT_MATCH_MODES,
+    defaultBotsFor,
+    LAG_WARNING_BOTS,
+    resolveBotMode,
+    shownBotPick,
+    TEAM_SIZES,
+    teamSizePickable,
+} from "./offline/offlineModes.ts";
 import {
     cleanCustomBots,
     cleanLevelCounts,
@@ -227,7 +236,7 @@ export class Application {
                 this.quickPlayPendingModeIdx = 0;
                 this.setConfigFromDOM();
                 this.refreshUi();
-                const mode = BOT_MATCH_MODES[this.config.get("botModeIdx")!] ?? BOT_MATCH_MODES[0];
+                const mode = resolveBotMode(this.config.get("botModeIdx")!, this.config.get("botTeamMode")!);
                 this.launchOfflineGame(
                     mode.teamMode,
                     mode.mapName,
@@ -1017,11 +1026,33 @@ export class Application {
 
         modeSelect.empty();
         BOT_MATCH_MODES.forEach((mode, i) => {
-            modeSelect.append($("<option>").val(`${i}`).text(mode.label));
+            if (!mode.hidden) modeSelect.append($("<option>").val(`${i}`).text(mode.label));
         });
 
-        const modeIdx = Math.min(Math.max(this.config.get("botModeIdx")!, 0), BOT_MATCH_MODES.length - 1);
-        modeSelect.val(`${modeIdx}`);
+        // (a "Duo" or "Squad" picked before the team size had its own buttons: Normal, at that size)
+        const pick = shownBotPick(this.config.get("botModeIdx")!, this.config.get("botTeamMode")!);
+        this.config.set("botModeIdx", pick.modeIdx);
+        this.config.set("botTeamMode", pick.teamMode);
+        modeSelect.val(`${pick.modeIdx}`);
+
+        // solo, duo or squad (faction modes have their own sides, so not for them)
+        const sizes = $("#bot-team-size").empty();
+        for (const size of TEAM_SIZES) {
+            const btn = $("<a>").addClass("team-size-btn").attr("data-team", `${size.teamMode}`).text(size.label);
+            btn.on("click", () => {
+                this.config.set("botTeamMode", size.teamMode);
+                showTeamSize();
+                refreshTotal();
+            });
+            sizes.append(btn);
+        }
+        const showTeamSize = () => {
+            sizes.css("display", teamSizePickable(Number(modeSelect.val())) ? "" : "none");
+            sizes.children().each((_, el) => {
+                $(el).toggleClass("on", Number(el.dataset.team) === this.config.get("botTeamMode"));
+            });
+        };
+        showTeamSize();
 
         // first time with the boxes: carry over what the old sliders were set to
         if (!Array.isArray(this.config.get("botLevelCounts")) || this.config.get("botLevelCounts")!.length !== 10) {
@@ -1053,7 +1084,7 @@ export class Application {
                 total.text(`${shown} / ${MAX_LEVEL_BOX_BOTS}`);
                 total.attr("title", extra ? `${sum} from the boxes + ${extra} custom` : "");
             } else {
-                const mode = BOT_MATCH_MODES[Number(modeSelect.val())] ?? BOT_MATCH_MODES[0];
+                const mode = resolveBotMode(Number(modeSelect.val()), this.config.get("botTeamMode")!);
                 shown = this.getBotCount(mode.mapName, mode.teamMode);
                 total.text(`${shown} mixed`);
                 total.attr("title", "All boxes empty: the mode's usual number of bots, at mixed levels");
@@ -1100,6 +1131,7 @@ export class Application {
 
         modeSelect.on("change", () => {
             this.config.set("botModeIdx", Number(modeSelect.val()));
+            showTeamSize();
             refreshTotal();
         });
     }

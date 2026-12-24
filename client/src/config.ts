@@ -129,6 +129,8 @@ const defaultConfig = {
 
     // "Play vs Bots" menu
     botModeIdx: 0,
+    /** solo, duo or squad, for the modes that aren't faction ones */
+    botTeamMode: 1,
     /** (old sliders, only read once to fill in botLevelCounts) 0 = default for the mode */
     botCount: 0,
     botLevel: 5,

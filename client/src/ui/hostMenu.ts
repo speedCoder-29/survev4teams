@@ -11,7 +11,13 @@ import {
     setSession,
     teamChoices,
 } from "../host/hostSession.ts";
-import { BALANCED_BOT_LEVEL, BOT_MATCH_MODES } from "../offline/offlineModes.ts";
+import {
+    BALANCED_BOT_LEVEL,
+    BOT_MATCH_MODES,
+    resolveBotMode,
+    TEAM_SIZES,
+    teamSizePickable,
+} from "../offline/offlineModes.ts";
 import { MenuModal } from "./menuModal.ts";
 
 const ERRORS: Record<string, string> = {
@@ -156,7 +162,11 @@ export class HostMenu {
 
     private initControls() {
         const modeSelect = $<HTMLSelectElement>("#host-mode");
-        BOT_MATCH_MODES.forEach((m, i) => modeSelect.append($("<option>").val(`${i}`).text(m.label)));
+        BOT_MATCH_MODES.forEach((m, i) => {
+            if (!m.hidden) modeSelect.append($("<option>").val(`${i}`).text(m.label));
+        });
+        const sizeSelect = $<HTMLSelectElement>("#host-team-size");
+        for (const s of TEAM_SIZES) sizeSelect.append($("<option>").val(`${s.teamMode}`).text(s.label));
         const level = $<HTMLSelectElement>("#host-bot-level");
         level.append($("<option>").val(`${BALANCED_BOT_LEVEL}`).text("Mixed"));
         for (let i = 1; i <= 10; i++) level.append($("<option>").val(`${i}`).text(`Level ${i}`));
@@ -166,6 +176,7 @@ export class HostMenu {
             return s instanceof HostSession ? s : undefined;
         };
         modeSelect.on("change", () => host()?.setSettings({ modeIdx: Number(modeSelect.val()) }));
+        sizeSelect.on("change", () => host()?.setSettings({ teamMode: Number(sizeSelect.val()) }));
         level.on("change", () => host()?.setSettings({ botLevel: Number(level.val()) }));
         $("#host-bots").on("change", () => host()?.setSettings({ bots: Number($("#host-bots").val()) }));
         $("#host-fill").on("change", () => host()?.setSettings({ fillSquads: $("#host-fill").prop("checked") }));
@@ -243,14 +254,16 @@ export class HostMenu {
             return;
         }
         const set = lobby.settings;
-        const mode = BOT_MATCH_MODES[set.modeIdx] ?? BOT_MATCH_MODES[0];
-        const choices = teamChoices(set.modeIdx);
+        const mode = resolveBotMode(set.modeIdx, set.teamMode);
+        const choices = teamChoices(set);
         if (host) {
             const keep = (sel: string, v: string) => {
                 const el = $(sel);
                 if (!el.is(":focus")) el.val(v);
             };
             keep("#host-mode", `${set.modeIdx}`);
+            keep("#host-team-size", `${set.teamMode}`);
+            $("#host-team-size-row").toggle(teamSizePickable(set.modeIdx));
             keep("#host-bots", `${set.bots}`);
             keep("#host-bot-level", `${set.botLevel}`);
             $("#host-fill").prop("checked", set.fillSquads);
