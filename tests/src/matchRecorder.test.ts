@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import { ClientSocket } from "../../server/src/game/socket.ts";
+import { GunDefs } from "../../shared/defs/gameObjects/gunDefs.ts";
 import { GameConfig, TeamMode } from "../../shared/gameConfig.ts";
 import * as net from "../../shared/net/net.ts";
-import { v2 } from "../../shared/utils/v2.ts";
+import { v2, type Vec2 } from "../../shared/utils/v2.ts";
 import { createGame } from "./gameTestHelpers.ts";
 import "./testHelpers.ts";
 
@@ -304,4 +305,103 @@ test("Your best moment isn't sent twice when it's the match's best too", () => {
     const clips = game.matchRecorder.makeMsg(false, me.client).clips;
     expect(clips.map((c) => c.kind)).toEqual([net.HighlightKind.Match]);
     expect(clips[0].starId).toBe(me.__id);
+});
+
+test("Once you have the board it keeps up with the match: who dies after you, and when", () => {
+    const game = createGame(TeamMode.Solo, "main");
+    const mid = v2.create(game.map.width / 2, game.map.height / 2);
+    const add = (name: string, x: number, y: number) =>
+        game.playerBarn.addTestPlayer({ pos: v2.add(mid, v2.create(x, y)), name });
+    const star = add("Star", 0, 0);
+    const me = add("Me", 20, 0);
+    const later = add("Later", 10, 4);
+    add("Away", 300, 300);
+    add("Away2", -300, 300);
+    const socket = new PersonSocket();
+    me.client.socket = socket;
+    game.started = true;
+    const run = (secs: number) => {
+        for (let t = 0; t < secs; t += 1 / 30) game.update(1 / 30);
+    };
+    const kill = (victim: typeof me) =>
+        victim.kill({
+            amount: 999,
+            damageType: GameConfig.DamageType.Player,
+            source: star,
+            gameSourceType: "ak47",
+            dir: v2.create(1, 0),
+        });
+    run(1);
+    kill(me);
+    run(2);
+    expect(socket.boards).toHaveLength(1);
+    expect(socket.boards[0].players.find((p) => p.id === later.__id)!.dead).toBe(false);
+
+    // nothing changes: nothing more is sent
+    run(5);
+    expect(socket.boards).toHaveLength(1);
+
+    run(3);
+    kill(later);
+    const diedAt = later.timeAlive;
+    run(2.5);
+    expect(socket.boards).toHaveLength(2);
+    const update = roundTrip(socket.boards[1]);
+    expect(update.boardOnly).toBe(true);
+    expect(update.final).toBe(false);
+    expect(update.clips).toHaveLength(0);
+    const row = update.players.find((p) => p.id === later.__id)!;
+    expect(row).toMatchObject({ dead: true, killedBy: star.__id, killedWith: "ak47" });
+    expect(row.timeAlive).toBe(Math.round(diedAt));
+    expect(update.players.find((p) => p.id === star.__id)!.kills).toBe(2);
+
+    // a closed connection is dropped
+    socket.open = false;
+    kill(add("Gone", 12, 8));
+    run(2.5);
+    expect(socket.boards).toHaveLength(2);
+    expect(game.matchRecorder.watchers.size).toBe(0);
+});
+
+test("The board counts how many bullets each player fired and how many hit someone on another side", () => {
+    const game = createGame(TeamMode.Solo, "main");
+    const mid = v2.create(game.map.width / 2, game.map.height / 2);
+    const add = (name: string, x: number, y: number) =>
+        game.playerBarn.addTestPlayer({ pos: v2.add(mid, v2.create(x, y)), name });
+    const shooter = add("Shooter", 0, 0);
+    const target = add("Target", 5, 0);
+    add("Away", 300, 300);
+    game.started = true;
+    const run = (secs: number) => {
+        for (let t = 0; t < secs; t += 1 / 30) game.update(1 / 30);
+    };
+    // nothing but open ground between them, whatever the map put there
+    for (const o of game.map.obstacles) {
+        if (v2.distance(o.pos, mid) < 12) {
+            o.kill({ amount: 9999, damageType: GameConfig.DamageType.Player, dir: v2.create(1, 0) });
+        }
+    }
+    target.health = 100;
+    const fire = (gun: string, dir: Vec2) => {
+        shooter.weaponManager.setWeapon(GameConfig.WeaponSlot.Primary, gun, 30);
+        shooter.weaponManager.setCurWeapIndex(GameConfig.WeaponSlot.Primary);
+        shooter.dir = dir;
+        shooter.weaponManager.fireWeapon(false, true);
+        run(0.5);
+        target.health = 100;
+    };
+    run(0.5);
+    fire("m9", v2.create(1, 0));
+    fire("m9", v2.create(-1, 0));
+    // a shotgun: each pellet counts
+    fire("m870", v2.create(1, 0));
+
+    const row = game.matchRecorder.boardPlayers().find((p) => p.id === shooter.__id)!;
+    const pellets = GunDefs.m870.bulletCount;
+    expect(row.shots).toBe(2 + pellets);
+    // the one fired the other way missed; up close most of the shotgun's pellets land
+    expect(row.hits).toBeGreaterThanOrEqual(2);
+    expect(row.hits).toBeLessThanOrEqual(1 + pellets);
+    const sent = roundTrip(game.matchRecorder.makeMsg(false)).players.find((p) => p.id === shooter.__id)!;
+    expect(sent).toMatchObject({ shots: row.shots, hits: row.hits });
 });

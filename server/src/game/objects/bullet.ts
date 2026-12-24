@@ -652,6 +652,8 @@ export class Bullet {
                         multiplier *= PerkProperties.targeting.damageMult;
                     }
 
+                    // (for the end-of-match board's accuracy; shrapnel isn't aimed)
+                    if (!this.isShrapnel) this.bulletManager.game.matchRecorder.onBulletHit(this.player, col.player!);
                     this.bulletManager.damages.push({
                         obj: col.player!,
                         gameSourceType: this.shotSourceType,

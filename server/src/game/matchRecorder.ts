@@ -25,6 +25,8 @@ const DEATH_LEAD_IN = 6;
 const DEATH_FOLLOW = 1.2;
 /** someone gets their board this long after their match ends, so the replay of their death is in it */
 const SEND_DELAY = 1.3;
+/** how often those who have a board get it brought up to date, if anything on it changed */
+const LIVE_EVERY = 2;
 /** most players shown in a replay (the ones who come closest to the star) */
 const MAX_IN_REPLAY = 24;
 /** how close someone has to come to the star to be in it */
@@ -132,6 +134,9 @@ interface Tally {
     weapons: Map<string, number>;
     longestKill: number;
     killedWith: string;
+    /** bullets fired from guns (each pellet counts), and how many of them hit someone on another side */
+    shots: number;
+    hits: number;
 }
 
 /** Every name a replay refers to goes in one table: returns the index of `name` in it, adding it if it's new. */
@@ -176,6 +181,9 @@ export class MatchRecorder {
     tallies = new Map<number, Tally>();
     /** boards to send once their time comes */
     outbox: Array<{ at: number; clients: Client[] }> = [];
+    /** those who have a board, and what was on it (see boardKey), so it can be kept up to date */
+    watchers = new Map<Client, string>();
+    liveTicker = LIVE_EVERY;
     sentFinal = false;
     /** when to send everyone the final board (a moment after the match ends, so the last kill's replay has an end) */
     finalAt?: number;
@@ -194,6 +202,69 @@ export class MatchRecorder {
             for (const c of this.outbox.shift()!.clients) this.send(c, false);
         }
         if (this.finalAt !== undefined && this.time >= this.finalAt) this.sendFinal();
+        this.liveTicker -= dt;
+        if (this.liveTicker <= 0) {
+            this.liveTicker = LIVE_EVERY;
+            this.sendLive();
+        }
+    }
+
+    /** Brings the boards already sent up to date (who's died since, kills, damage), without the replays. */
+    sendLive() {
+        if (this.sentFinal || !this.watchers.size) return;
+        const players = this.boardPlayers();
+        const key = this.boardKey(players);
+        let data: Uint8Array<ArrayBuffer> | undefined;
+        for (const [client, sent] of this.watchers) {
+            if (client.socket.closed()) {
+                this.watchers.delete(client);
+                continue;
+            }
+            if (sent === key) continue;
+            if (!data) {
+                const msg = new net.MatchSummaryMsg();
+                msg.boardOnly = true;
+                msg.winningTeamId = this.game.winningTeamId || 0;
+                msg.players = players;
+                data = this.serialize(msg);
+            }
+            client.sendData(data);
+            this.watchers.set(client, key);
+        }
+    }
+
+    /** what on the board can change, besides the time of those still alive (the client counts that up itself) */
+    boardKey(players: net.SummaryPlayer[]) {
+        return `${this.game.winningTeamId}|${
+            players.map((p) =>
+                `${p.id},${+p.dead},${p.kills},${Math.round(p.damage)},${
+                    Math.round(p.damageTaken)
+                },${p.longestKill},${p.shots},${p.hits}`
+            ).join(";")
+        }`;
+    }
+
+    boardPlayers(): net.SummaryPlayer[] {
+        return this.game.playerBarn.players.map((p) => {
+            const t = this.tallies.get(p.__id);
+            return {
+                id: p.__id,
+                name: p.name,
+                teamId: p.teamId,
+                groupId: p.groupId,
+                kills: p.kills,
+                damage: p.damageDealt,
+                damageTaken: p.damageTaken,
+                timeAlive: p.timeAlive,
+                dead: p.dead,
+                killedBy: p.dead && p.killedBy && p.killedBy !== p ? p.killedBy.__id : 0,
+                killedWith: p.dead ? t?.killedWith ?? "" : "",
+                topWeapon: [...t?.weapons ?? []].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
+                longestKill: t?.longestKill ?? 0,
+                shots: t?.shots ?? 0,
+                hits: Math.min(t?.hits ?? 0, t?.shots ?? 0),
+            };
+        });
     }
 
     /** The match just ended: the final board goes out shortly. */
@@ -278,8 +349,14 @@ export class MatchRecorder {
         d.moves.push({ t: this.time, x: o.pos.x, y: o.pos.y, ori: o.ori, open: !!o.door?.open });
     }
 
-    onShot(p: Player) {
+    onShot(p: Player, bullets = 1) {
         this.firedSince.add(p.__id);
+        this.tally(p.__id).shots += bullets;
+    }
+
+    onBulletHit(shooter: Player | undefined, victim: Player) {
+        if (!shooter || shooter === victim || shooter.teamId === victim.teamId || victim.dead) return;
+        this.tally(shooter.__id).hits++;
     }
 
     onSwing(p: Player) {
@@ -288,7 +365,7 @@ export class MatchRecorder {
 
     tally(id: number): Tally {
         let t = this.tallies.get(id);
-        if (!t) this.tallies.set(id, t = { weapons: new Map(), longestKill: 0, killedWith: "" });
+        if (!t) this.tallies.set(id, t = { weapons: new Map(), longestKill: 0, killedWith: "", shots: 0, hits: 0 });
         return t;
     }
 
@@ -627,24 +704,7 @@ export class MatchRecorder {
         const msg = new net.MatchSummaryMsg();
         msg.final = final;
         msg.winningTeamId = this.game.winningTeamId || 0;
-        msg.players = this.game.playerBarn.players.map((p) => {
-            const t = this.tallies.get(p.__id);
-            return {
-                id: p.__id,
-                name: p.name,
-                teamId: p.teamId,
-                groupId: p.groupId,
-                kills: p.kills,
-                damage: p.damageDealt,
-                damageTaken: p.damageTaken,
-                timeAlive: p.timeAlive,
-                dead: p.dead,
-                killedBy: p.dead && p.killedBy && p.killedBy !== p ? p.killedBy.__id : 0,
-                killedWith: p.dead ? t?.killedWith ?? "" : "",
-                topWeapon: [...t?.weapons ?? []].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
-                longestKill: t?.longestKill ?? 0,
-            };
-        });
+        msg.players = this.boardPlayers();
         const add = (clip: Clip | undefined, kind: net.HighlightKind) => {
             if (!clip) return;
             this.addScene(clip);
@@ -665,7 +725,9 @@ export class MatchRecorder {
 
     send(client: Client, final: boolean) {
         if (client.socket.closed()) return;
-        client.sendData(this.serialize(this.makeMsg(final, client)));
+        const msg = this.makeMsg(final, client);
+        client.sendData(this.serialize(msg));
+        if (!final) this.watchers.set(client, this.boardKey(msg.players));
     }
 
     /** The match is over: the full board to everyone still connected. */

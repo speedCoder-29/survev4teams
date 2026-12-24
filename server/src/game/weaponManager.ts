@@ -778,7 +778,7 @@ export class WeaponManager {
 
         weapon.ammo--;
         this.player.weapsDirty = true;
-        this.player.game.matchRecorder.onShot(this.player);
+        this.player.game.matchRecorder.onShot(this.player, itemDef.bulletCount);
         this.player.game.antiCheat.onShot(this.player, itemDef);
 
         const collisionLayer = util.toGroundLayer(this.player.layer);

@@ -20,6 +20,9 @@ export interface SummaryPlayer {
     topWeapon: string;
     /** how far away their furthest kill was */
     longestKill: number;
+    /** bullets they fired, and how many hit someone on another side */
+    shots: number;
+    hits: number;
 }
 
 /** Where one player was at one moment of the highlight replay, and what they looked like. */
@@ -192,17 +195,19 @@ const NEVER = 65535;
 /**
  * End of the match (or of our part in it): every player's stats, and short replays of the match's best moment, our
  * own best moment and how we died. Sent when we die or win, and again to everyone when the match ends (final), so
- * the board is complete.
+ * the board is complete. In between, those who already have a board get board-only updates as the match goes on.
  */
 export class MatchSummaryMsg implements AbstractMsg {
     final = false;
+    /** just the board, as it is now: keep the replays from before */
+    boardOnly = false;
     /** the team that won (0 while the match is still going) */
     winningTeamId = 0;
     players: SummaryPlayer[] = [];
     clips: Highlight[] = [];
 
     serialize(s: BitStream) {
-        s.writeUint8(this.final ? 1 : 0);
+        s.writeUint8((this.final ? 1 : 0) | (this.boardOnly ? 2 : 0));
         s.writeUint16(this.winningTeamId);
         s.writeArray(this.players, 10, (p) => {
             s.writeUint16(p.id);
@@ -218,12 +223,16 @@ export class MatchSummaryMsg implements AbstractMsg {
             s.writeString(p.killedWith, 64);
             s.writeString(p.topWeapon, 64);
             s.writeUint16(Math.min(Math.round(p.longestKill), 65535));
+            s.writeUint16(Math.min(p.shots, 65535));
+            s.writeUint16(Math.min(p.hits, p.shots, 65535));
         });
         s.writeArray(this.clips, 3, (h) => writeClip(s, h));
     }
 
     deserialize(s: BitStream) {
-        this.final = !!s.readUint8();
+        const flags = s.readUint8();
+        this.final = !!(flags & 1);
+        this.boardOnly = !!(flags & 2);
         this.winningTeamId = s.readUint16();
         this.players = s.readArray(10, () => ({
             id: s.readUint16(),
@@ -239,6 +248,8 @@ export class MatchSummaryMsg implements AbstractMsg {
             killedWith: s.readString(64),
             topWeapon: s.readString(64),
             longestKill: s.readUint16(),
+            shots: s.readUint16(),
+            hits: s.readUint16(),
         }));
         this.clips = s.readArray(3, () => readClip(s));
     }
