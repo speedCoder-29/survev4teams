@@ -570,16 +570,16 @@ const AmmoDefs: Record<string, AmmoDef> = {
             pickup: "ammo_pickup_01",
         },
     },
-    "22": {
-        name: ".22",
+    "22mm": {
+        name: ".22mm",
         type: "ammo",
         special: true,
         minStackSize: 15,
         lootImg: {
             sprite: "loot-ammo-box.img",
             scale: 0.2,
-            tint: 0xff2c7c,
-            tintDark: 0xbf215d,
+            tint: 0xFF2C7C,
+            tintDark: 0xc41859,
         },
         sound: {
             pickup: "ammo_pickup_01",

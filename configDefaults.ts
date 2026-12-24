@@ -62,6 +62,7 @@ export function createDefaultConfig(isProduction: boolean): ConfigType {
         cachingEnabled: false,
         rateLimitsEnabled: isProduction,
         uniqueInGameNames: true,
+        forceLogin: {},
         debug: {
             spawnMode: "default",
             allowBots: isDev,

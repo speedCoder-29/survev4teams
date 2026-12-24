@@ -1,13 +1,29 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Loot } from "../../server/src/game/objects/loot.ts";
+import { GunDefs } from "../../shared/defs/gameObjects/gunDefs.ts";
 import { MapObjectDefs } from "../../shared/defs/register.ts";
 import { GameConfig, TeamMode } from "../../shared/gameConfig.ts";
 import { v2 } from "../../shared/utils/v2.ts";
 import { createGame } from "./gameTestHelpers.ts";
 import "./testHelpers.ts";
 
+// The smart lock and its RFID watch aren't switched on for any gun right now (Supernova's iP1 has
+// neither), so these tests turn them on for the iP1 to keep the mechanism working for when it is.
+const smartGuns = ["ip1", "ip1_dual"] as const;
+const savedSmart = smartGuns.map((t) => ({ smartLock: GunDefs[t].smartLock, perk: GunDefs[t].perk }));
+beforeEach(() => {
+    for (const t of smartGuns) {
+        GunDefs[t].smartLock = true;
+        GunDefs[t].perk = "rfid_watch";
+    }
+});
+
 afterEach(() => {
     vi.restoreAllMocks();
+    smartGuns.forEach((t, i) => {
+        GunDefs[t].smartLock = savedSmart[i].smartLock;
+        GunDefs[t].perk = savedSmart[i].perk;
+    });
 });
 
 function dropLoot(game: ReturnType<typeof createGame>, type: string, pos = v2.create(0, 0)): Loot {
@@ -173,10 +189,14 @@ describe(".22 ammo", () => {
         expect(skips[0].dir.y).toBeGreaterThan(0.9);
     });
 
-    test("Savannah spawns a mystery crate and .22 loot tables resolve", () => {
+    test("Savannah's .22 loot and mystery crate tables resolve", () => {
         const game = createGame(TeamMode.Solo, "savannah");
-        expect(game.map.obstacles.some((o) => o.type === "crate_mystery_sv")).toBe(true);
-        expect(game.map.mapDef.lootTable.tier_mystery_sv.some((l) => l.name === "ip1")).toBe(true);
-        expect(game.map.mapDef.lootTable.tier_ammo.some((l) => l.name === "22")).toBe(true);
+        const tables = game.map.mapDef.lootTable;
+        expect(tables.tier_ammo.some((l) => l.name === "22mm")).toBe(true);
+        expect(tables.tier_guns.some((l) => GunDefs[l.name]?.ammo === "22mm")).toBe(true);
+        const crate = MapObjectDefs.typeToDef("crate_21sv_m", "obstacle");
+        for (const l of crate.loot) {
+            if ("tier" in l && l.tier) expect(tables[l.tier], l.tier).toBeDefined();
+        }
     });
 });

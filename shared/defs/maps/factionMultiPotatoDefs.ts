@@ -1,6 +1,7 @@
-import { GameConfig } from "../../gameConfig.ts";
+import { FactionTeam, GameConfig } from "../../gameConfig.ts";
 import { util } from "../../utils/util.ts";
 import { v2 } from "../../utils/v2.ts";
+import { getTeamWeapon } from "../gameObjects/roleDefs.ts";
 import type { MapDef } from "../mapDefs.ts";
 import { Main, type PartialMapDef } from "./baseDefs.ts";
 
@@ -294,12 +295,205 @@ const mapDef: PartialMapDef = {
                     wait: 78,
                 },
             ],
+            roleOverrides: {
+                lieutenant: {
+                    defaultItems: {
+                        weapons: [
+                            { type: "", ammo: 0 },
+                            (teamcolor: FactionTeam) =>
+                                getTeamWeapon(
+                                    {
+                                        [FactionTeam.Red]: util.weightedRandom([
+                                            {
+                                                type: "m4a1",
+                                                ammo: 40,
+                                                fillInv: true,
+                                                weight: 0.8,
+                                            },
+                                            {
+                                                type: "potato_smg",
+                                                ammo: 40,
+                                                fillInv: false,
+                                                weight: 0.2,
+                                            },
+                                        ]),
+                                        [FactionTeam.Blue]: util.weightedRandom([
+                                            {
+                                                type: "grozas",
+                                                ammo: 40,
+                                                fillInv: true,
+                                                weight: 0.8,
+                                            },
+                                            {
+                                                type: "potato_smg",
+                                                ammo: 40,
+                                                fillInv: false,
+                                                weight: 0.2,
+                                            },
+                                        ]),
+                                        [FactionTeam.Green]: util.weightedRandom([
+                                            {
+                                                type: "m4a1",
+                                                ammo: 40,
+                                                fillInv: true,
+                                                weight: 0.8,
+                                            },
+                                            {
+                                                type: "potato_smg",
+                                                ammo: 40,
+                                                fillInv: false,
+                                                weight: 0.2,
+                                            },
+                                        ]),
+                                        [FactionTeam.Orange]: util.weightedRandom([
+                                            {
+                                                type: "grozas",
+                                                ammo: 40,
+                                                fillInv: true,
+                                                weight: 0.8,
+                                            },
+                                            {
+                                                type: "potato_smg",
+                                                ammo: 40,
+                                                fillInv: false,
+                                                weight: 0.2,
+                                            },
+                                        ]),
+                                        
+                                    },
+                                    teamcolor,
+                                ),
+                            { type: "spade_assault", ammo: 0 },
+                            { type: "", ammo: 0 },
+                        ],
+                    },
+                },
+                grenadier: {
+                    defaultItems: {
+                        weapons: [
+                            { type: "", ammo: 0 },
+                            util.weightedRandom([
+                                { type: "saiga", ammo: 5, fillInv: true, weight: 0.8 },
+                                {
+                                    type: "potato_cannon",
+                                    ammo: 4,
+                                    fillInv: false,
+                                    weight: 0.2,
+                                },
+                            ]),
+                            { type: "katana", ammo: 0 },
+                            { type: "mirv", ammo: 8 },
+                        ],
+                    },
+                },
+                last_man: {
+                    defaultItems: {
+                        weapons: [
+                            { type: "", ammo: 0 },
+                            (teamcolor: FactionTeam) =>
+                                getTeamWeapon(
+                                    {
+                                        [FactionTeam.Red]: util.weightedRandom([
+                                            {
+                                                type: "m249",
+                                                ammo: 100,
+                                                fillInv: true,
+                                                weight: 0.3,
+                                            },
+                                            {
+                                                type: "pkp",
+                                                ammo: 200,
+                                                fillInv: true,
+                                                weight: 0.3,
+                                            },
+                                            {
+                                                type: "potato_lmg",
+                                                ammo: 150,
+                                                fillInv: false,
+                                                weight: 0.4,
+                                            },
+                                        ]),
+                                        [FactionTeam.Blue]: util.weightedRandom([
+                                            {
+                                                type: "m249",
+                                                ammo: 100,
+                                                fillInv: true,
+                                                weight: 0.3,
+                                            },
+                                            {
+                                                type: "pkp",
+                                                ammo: 200,
+                                                fillInv: true,
+                                                weight: 0.3,
+                                            },
+                                            {
+                                                type: "potato_lmg",
+                                                ammo: 150,
+                                                fillInv: false,
+                                                weight: 0.4,
+                                            },
+                                        ]),
+                                        [FactionTeam.Green]: util.weightedRandom([
+                                            {
+                                                type: "m249",
+                                                ammo: 100,
+                                                fillInv: true,
+                                                weight: 0.3,
+                                            },
+                                            {
+                                                type: "pkp",
+                                                ammo: 200,
+                                                fillInv: true,
+                                                weight: 0.3,
+                                            },
+                                            {
+                                                type: "potato_lmg",
+                                                ammo: 150,
+                                                fillInv: false,
+                                                weight: 0.4,
+                                            },
+                                        ]),
+                                        [FactionTeam.Orange]: util.weightedRandom([
+                                            {
+                                                type: "m249",
+                                                ammo: 100,
+                                                fillInv: true,
+                                                weight: 0.3,
+                                            },
+                                            {
+                                                type: "pkp",
+                                                ammo: 200,
+                                                fillInv: true,
+                                                weight: 0.3,
+                                            },
+                                            {
+                                                type: "potato_lmg",
+                                                ammo: 150,
+                                                fillInv: false,
+                                                weight: 0.4,
+                                            },
+                                        ]),
+                                    },
+                                    teamcolor,
+                                ),
+                            { type: "", ammo: 0 },
+                            { type: "mirv", ammo: 8 },
+                        ],
+                    },
+                },
+            }
         },
         bagSizes: {},
         bleedDamage: 2,
         bleedDamageMult: 1.25,
     },
     lootTable: {
+        tier_chrys_case: [
+            { name: "", count: 1, weight: 2 }, // ?
+            { name: "helmet03_potato", count: 1, weight: 3 },
+            { name: "tier_katanas", count: 1, weight: 3 }, // ?
+            { name: "naginata", count: 1, weight: 1 }, // ?
+        ],
         tier_outfit_crate: [
             { name: "outfitVerde", count: 1, weight: 1 },
             { name: "outfitWoodland", count: 1, weight: 3 },
@@ -311,7 +505,8 @@ const mapDef: PartialMapDef = {
         tier_airdrop_throwables: [
             { name: "frag", count: 2, weight: 1 },
             { name: "mirv", count: 2, weight: 0.5 },
-            { name: "potato", count: 10, weight: 2 },
+            { name: "potato", count: 30, weight: 2 },
+            { name: "tomato", count: 30, weight: 2 },
         ],
         tier_throwables: [
             { name: "frag", count: 2, weight: 1 },
@@ -326,6 +521,7 @@ const mapDef: PartialMapDef = {
             { name: "556mm", count: 60, weight: 3 },
             { name: "12gauge", count: 10, weight: 3 },
             { name: "45acp", count: 60, weight: 3 },
+            { name: "22mm", count: 60, weight: 3 },
         ],
         tier_ammo_crate: [
             { name: "9mm", count: 60, weight: 3 },
@@ -335,8 +531,18 @@ const mapDef: PartialMapDef = {
             { name: "45acp", count: 10, weight: 3 },
             { name: "50AE", count: 21, weight: 1 },
             { name: "308sub", count: 5, weight: 1 },
+            { name: "22mm", count: 60, weight: 3 },
         ],
         tier_guns: [
+            { name: "ruger1022", count: 1, weight: 3 },
+            { name: "ar7", count: 1, weight: 3 },
+            { name: "hdm", count: 1, weight: 4 },
+            { name: "hdm_dual", count: 1, weight: 0.5 },
+            { name: "fiveseven", count: 1, weight: 4 },
+            { name: "fiveseven_dual", count: 1, weight: 0.5 },
+            { name: "p90", count: 1, weight: 1 },
+            { name: "marlin25mg", count: 1, weight: 0.01 },
+            { name: "american180", count: 1, weight: 0.01 },
             { name: "famas", count: 1, weight: 0.9 },
             { name: "hk416", count: 1, weight: 4 },
             { name: "mk12", count: 1, weight: 0.1 },
@@ -420,6 +626,7 @@ const mapDef: PartialMapDef = {
             { name: "556mm", count: 60, weight: 3 },
             { name: "12gauge", count: 10, weight: 3 },
             { name: "45acp", count: 60, weight: 3 },
+            { name: "22mm", count: 60, weight: 3 },
         ],
         tier_armor: [
             { name: "helmet01", count: 1, weight: 9 },
@@ -468,6 +675,9 @@ const mapDef: PartialMapDef = {
             { name: "backpack03", count: 1, weight: 1 },
         ],
         tier_airdrop_uncommon: [
+            { name: "marlin25mg", count: 1, weight: 1 },
+            { name: "american180", count: 1, weight: 1 },
+            { name: "fiveseven_dual", count: 1, weight: 1 },
             { name: "vector", count: 1, weight: 2 },
             { name: "vss", count: 1, weight: 2 },
             { name: "m39", count: 1, weight: 2 },
@@ -525,6 +735,9 @@ const mapDef: PartialMapDef = {
             { name: "15xscope", count: 1, weight: 0.01 },
         ],
         tier_mf_airdrop_uncommon: [
+            { name: "marlin25mg", count: 1, weight: 1 },
+            { name: "american180", count: 1, weight: 1 },
+            { name: "fiveseven_dual", count: 1, weight: 1 },
             { name: "vector", count: 1, weight: 2 },
             { name: "vss", count: 1, weight: 2 },
             { name: "m39", count: 1, weight: 2 },
@@ -575,6 +788,7 @@ const mapDef: PartialMapDef = {
         tier_mf_airdrop_melee: [
             { name: "", count: 1, weight: 2 },
             { name: "tier_katanas", count: 1, weight: 3 },
+            { name: "tier_tachis", count: 1, weight: 3 },
             { name: "naginata", count: 1, weight: 1 },
             { name: "fireaxe", count: 1, weight: 1 },
             { name: "sledgehammer", count: 1, weight: 1 },

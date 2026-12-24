@@ -556,15 +556,14 @@ const Sounds: Record<string, Record<string, SoundDef>> = {
             path: "audio/guns/scorpion_switch_01.mp3",
             volume: 1,
         },
-        vss_01: {
-            path: "audio/guns/vss_01.mp3",
-            volume: 1,
-            maxInstances: 5,
-        },
-        // HDM: integral silencer and low-powered .22, the quietest gun in the game
         hdm_01: {
             path: "audio/guns/vss_01.mp3",
             volume: 0.4,
+            maxInstances: 5,
+        },
+        vss_01: {
+            path: "audio/guns/vss_01.mp3",
+            volume: 1,
             maxInstances: 5,
         },
         vss_reload_01: {
