@@ -147,7 +147,7 @@ const SCOPES = ["1xscope", "2xscope", "4xscope", "8xscope", "15xscope"];
  * (the best) at every level.
  *
  * Rough intent:
- *   1-2  beginner: slow to react, sprays wide, freezes up and panics under fire, walks straight at you
+ *   1-2  beginner: trigger-happy, fires fast but sprays all over the place, panics under fire, walks straight at you
  *   3-4  casual: heals, starts dodging and backing off when hurt, throws the odd grenade
  *   5-6  average: leads targets, swaps guns, uses cover, follows squad calls, flanks
  *   7-8  skilled: quick and accurate, dodges most shots, reads opponents, fights smart when outnumbered
@@ -156,21 +156,33 @@ const SCOPES = ["1xscope", "2xscope", "4xscope", "8xscope", "15xscope"];
  * The rows are spaced so each level beats the one below about 80% of the time in 1v1s with the same gear.
  * Levels 7-9 were then eased back a little towards level 6 (7 keeps 75% of its edge over 6, 8 keeps 80%,
  * 9 keeps 85%), so they're still a step up from 6 and from each other, just not as steep.
+ * Levels 1-5 fire almost as fast as the rest and are held back by their aim (aimError, aimShake) instead, which
+ * bunches the bottom up a bit: 2 beats 1 about 55% of the time, 3 beats 2 about 70%.
  */
 const LEVEL_TABLE = {
     // --- reflexes & aim ------------------------------------------------------
     /** seconds before reacting to a newly spotted enemy */
-    reaction: [3, 1.85, 1.4, 1.2, 0.94, 0.73, 0.62, 0.5, 0.38, 0.18],
+    reaction: [0.8, 0.7, 0.62, 0.56, 0.5, 0.45, 0.42, 0.36, 0.3, 0.18],
     /** seconds between decisions */
     thinkInterval: [1.2, 0.89, 0.7, 0.58, 0.47, 0.37, 0.33, 0.26, 0.21, 0.11],
     /** aim error radius (world units) at 10 units of distance */
-    aimError: [22, 11.5, 8, 6.8, 5.1, 3.8, 3.12, 2.36, 1.76, 0.72],
+    aimError: [34, 26, 15.5, 9.5, 7, 4.7, 3.2, 2.36, 1.76, 0.72],
+    /**
+     * shaky hands (radians): every shot goes off up to this far either side of where the bot means to aim. Beginners
+     * spray fast but all over the place, experts put each shot where they want it
+     */
+    aimShake: [0.85, 0.5, 0.34, 0.22, 0.16, 0.09, 0.055, 0.035, 0.015, 0],
     /** 0..1, how well the bot leads moving targets */
     lead: [0, 0.012, 0.066, 0.14, 0.23, 0.32, 0.387, 0.496, 0.618, 0.83],
+    /**
+     * how far off (radians) its aim can still be when it pulls the trigger: beginners fire the moment the gun swings
+     * their way, experts wait until it's on target
+     */
+    fireCone: [0.75, 0.62, 0.52, 0.44, 0.37, 0.32, 0.29, 0.27, 0.26, 0.25],
     /** max aim rotation speed (radians/sec) */
-    turnSpeed: [0.79, 1.2, 1.8, 2.4, 3.2, 4.3, 5.27, 7.02, 10, 16],
+    turnSpeed: [3, 3.2, 3.5, 3.8, 4.2, 4.8, 5.5, 7.02, 10, 16],
     /** extra random delay between taps with semi-auto guns */
-    tapDelay: [1.2, 1.1, 0.82, 0.65, 0.48, 0.34, 0.273, 0.196, 0.134, 0.046],
+    tapDelay: [0.2, 0.19, 0.18, 0.17, 0.16, 0.15, 0.14, 0.12, 0.09, 0.046],
     /** 0..1 chance of standing still for the instant of a semi-auto shot at range (moving adds spread) */
     plantToShoot: [0, 0, 0, 0, 0, 0.021, 0.065, 0.188, 0.36, 0.67],
     /** 0..1 chance per decision of standing still while firing an automatic at range (tighter spread) */
@@ -185,7 +197,7 @@ const LEVEL_TABLE = {
     /** seconds after the shot before the quickswitch: the later it comes, the less of the pump it skips */
     quickSwitchDelay: [0, 0, 0, 0, 0.34, 0.28, 0.228, 0.168, 0.117, 0.043],
     /** 0..1 chance per decision of freezing up in a fight and not shooting until the next decision */
-    hesitation: [0.42, 0.32, 0.23, 0.17, 0.11, 0.059, 0.034, 0.012, 0.009, 0],
+    hesitation: [0.07, 0.055, 0.045, 0.035, 0.028, 0.02, 0.015, 0.01, 0.006, 0],
     /**
      * 0..1, how much the bot adapts its priorities to how things are going: its gear, how far into the game
      * it is, and whether it's been winning or losing its fights
@@ -2330,6 +2342,8 @@ class OfflineBot {
     hesitating = false;
     /** counterplay: how dangerous each visible enemy has looked lately (see threatBonus) */
     threatMem = new Map<Player, number>();
+    /** when we last had each enemy in view (see pickTarget: switching to a known face is quicker) */
+    spottedAt = new Map<Player, number>();
     /** counterplay: the distance our guns beat the target's by the most (undefined: no clear edge) */
     rangeGoal?: number;
     /** counterplay: the target is reloading, healing or reviving, close in on them */
@@ -2749,6 +2763,7 @@ class OfflineBot {
         let visibleCount = 0;
         let standing = 0;
         const seen = new Set<Player>();
+        const inView: Player[] = [];
         const sight = this.viewRange();
         const lone = LONE_ROLES.has(p.role);
         // each is the other's best target: the Nukr has no Ironskin, the Survivr no Flak Jacket
@@ -2788,6 +2803,7 @@ class OfflineBot {
             if (d > sight && other !== ambusher) continue;
             const visible = d <= sight && this.hasLineOfSight(other.pos);
             if (visible) {
+                inView.push(other);
                 this.comms.report(p, other);
                 // only enemies actually facing us count as a threat
                 const facing = v2.dot(other.dir, v2.normalizeSafe(v2.sub(p.pos, other.pos), other.dir)) > 0.7;
@@ -2856,8 +2872,16 @@ class OfflineBot {
         // forget the threat read on enemies out of sight
         for (const enemy of this.threatMem.keys()) if (!seen.has(enemy)) this.threatMem.delete(enemy);
         if (best !== this.target) {
-            this.reactionTimer = sk.reaction * util.random(0.7, 1.3);
+            // noticing someone new takes the full reaction time; swinging over to someone already in view (or back
+            // to who we were just fighting) is only a flick of the aim
+            const known = best && this.spottedAt.get(best);
+            const quick = known !== undefined && now - known < 2.5;
+            this.reactionTimer = sk.reaction * util.random(0.7, 1.3) * (quick ? 0.35 : 1);
             if (best && !this.target) this.aimOffset = v2.mul(v2.randomUnit(), sk.aimError * 2);
+        }
+        for (const e of inView) this.spottedAt.set(e, now);
+        if (this.spottedAt.size > 12) {
+            for (const [e, t] of this.spottedAt) if (e.dead || now - t > 10) this.spottedAt.delete(e);
         }
         this.target = best;
         this.targetVisible = bestVisible;
@@ -4816,7 +4840,7 @@ class OfflineBot {
                     const d = v2.distance(this.lastSeenPos, p.pos);
                     if (d > 10 && d < Math.min(45, (bulletDef(weapDef)?.distance ?? 100) * 0.9)) {
                         aim = v2.normalizeSafe(v2.sub(v2.add(this.lastSeenPos, this.aimOffset), p.pos), dir);
-                        if (v2.dot(this.aimDir, aim) > Math.cos(0.25)) this.shoot = this.shootStart = true;
+                        if (v2.dot(this.aimDir, aim) > Math.cos(sk.fireCone)) this.shoot = this.shootStart = true;
                         if (d < 22) move = v2.mul(v2.perp(dir), this.strafeSign * sk.strafe);
                     }
                 }
@@ -4957,7 +4981,7 @@ class OfflineBot {
                 }
                 if (healing) move = v2.mul(move, 0.5);
 
-                const aimedWell = v2.dot(this.aimDir, aim) > Math.cos(0.25);
+                const aimedWell = v2.dot(this.aimDir, aim) > Math.cos(sk.fireCone);
                 const holdFire = this.duck === "reload" && p.isReloading();
                 if (dist < range * 0.9 && this.reactionTimer <= 0 && aimedWell && !healing && !holdFire) {
                     this.shoot = true;
@@ -7484,7 +7508,7 @@ class OfflineBot {
         const speed = bulletDef(def)?.speed ?? 100;
         const aimPoint = v2.add(v2.add(target.pos, v2.mul(target.moveVel, (dist / speed) * sk.lead)), this.aimOffset);
         const aim = v2.normalizeSafe(v2.sub(aimPoint, p.pos), this.aimDir);
-        if (this.reactionTimer <= 0 && v2.dot(this.aimDir, aim) > Math.cos(0.25)) {
+        if (this.reactionTimer <= 0 && v2.dot(this.aimDir, aim) > Math.cos(sk.fireCone)) {
             this.shoot = true;
             if (def.fireMode === "auto") {
                 this.shootStart = true;
@@ -8498,6 +8522,10 @@ class OfflineBot {
         }
 
         msg.toMouseDir = v2.copy(this.aimDir);
+        // shaky hands: each shot wobbles a little around the aim (see aimShake)
+        if (this.shoot && this.skill.aimShake > 0 && !this.throwPlan && gunDef(p.weapons[p.curWeapIdx].type)) {
+            msg.toMouseDir = v2.rotate(msg.toMouseDir, (Math.random() + Math.random() - 1) * this.skill.aimShake);
+        }
         // the mouse distance sets how hard throwables are thrown
         // explosive rounds (USAS) go off where the mouse is: put it on the target
         const mouseHit = this.target && gunDef(p.weapons[p.curWeapIdx].type)?.toMouseHit;
