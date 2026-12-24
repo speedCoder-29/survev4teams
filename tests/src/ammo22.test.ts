@@ -177,8 +177,8 @@ describe(".22 ammo", () => {
     test("Savannah's .22 loot and mystery crate tables resolve", () => {
         const game = createGame(TeamMode.Solo, "savannah");
         const tables = game.map.mapDef.lootTable;
-        expect(tables.tier_ammo.some((l) => l.name === "22mm")).toBe(true);
-        expect(tables.tier_guns.some((l) => GunDefs[l.name]?.ammo === "22mm")).toBe(true);
+        expect(tables.tier_ammo.some((l) => l.name === "22")).toBe(true);
+        expect(tables.tier_guns.some((l) => GunDefs[l.name]?.ammo === "22")).toBe(true);
         const crate = MapObjectDefs.typeToDef("crate_21sv_m", "obstacle");
         for (const l of crate.loot) {
             if ("tier" in l && l.tier) expect(tables[l.tier], l.tier).toBeDefined();

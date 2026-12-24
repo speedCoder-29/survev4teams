@@ -265,11 +265,11 @@ test("Update Msg", () => {
 });
 
 test("Loot count past 255", () => {
-    // a dead player's whole ammo stack drops as one loot (up to 750 .22mm)
+    // a dead player's whole ammo stack drops as one loot (up to 750 .22)
     const fns = ObjectSerializeFns[ObjectType.Loot];
     const s = new net.BitStream(new ArrayBuffer(fns.serializedFullSize));
     const inData = {
-        type: "22mm",
+        type: "22",
         count: 750,
         layer: 1,
         isOld: false,
@@ -280,7 +280,7 @@ test("Loot count past 255", () => {
     s.index = 0;
     const outData = {} as Record<string, unknown>;
     fns.deserializeFull(s, outData as Parameters<typeof fns.deserializeFull>[1]);
-    expect(outData.type).toBe("22mm");
+    expect(outData.type).toBe("22");
     expect(outData.count).toBe(750);
     expect(outData.layer).toBe(1);
     expect(outData.ownerId).toBe(1234);

@@ -541,7 +541,7 @@ export class Touch {
             // .22 sits beside 12 gauge, so .308 subsonic moves to its own row at the end.
             $("#ui-loot-50AE").insertBefore("#ui-loot-556mm");
             $("#ui-loot-9mm").insertBefore("#ui-loot-556mm");
-            $("#ui-loot-22mm").insertBefore("#ui-loot-556mm");
+            $("#ui-loot-22").insertBefore("#ui-loot-556mm");
             $("#ui-loot-12gauge").insertBefore("#ui-loot-556mm");
             $("#ui-loot-flare").insertBefore("#ui-loot-556mm");
             $("#ui-loot-762mm").insertBefore("#ui-loot-556mm");
@@ -550,7 +550,7 @@ export class Touch {
         } else {
             $("#ui-loot-9mm").insertBefore("#ui-loot-45acp");
             $("#ui-loot-12gauge").insertBefore("#ui-loot-45acp");
-            $("#ui-loot-22mm").insertBefore("#ui-loot-45acp");
+            $("#ui-loot-22").insertBefore("#ui-loot-45acp");
             $("#ui-loot-762mm").insertBefore("#ui-loot-45acp");
             $("#ui-loot-556mm").insertBefore("#ui-loot-45acp");
             $("#ui-loot-50AE").insertBefore("#ui-loot-45acp");
