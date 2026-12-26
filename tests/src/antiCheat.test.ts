@@ -358,9 +358,11 @@ test("Anti-cheat: someone who scored high in an earlier match starts this one wi
     // the game server already has their 80; it hears again once they go past it, for the match after this
     expect(recorded).toEqual([]);
     for (let i = 0; i < 2; i++) game.antiCheat.flag(shooter.player, "macro", AntiCheatSettings.weights.macro, "test");
+    // (that's past the kick score too: kicked and banned)
     expect(recorded).toEqual([
-        expect.objectContaining({ score: cfg.maxFloor + AntiCheatSettings.weights.macro * 3, kicked: false }),
+        expect.objectContaining({ score: cfg.maxFloor + AntiCheatSettings.weights.macro * 3, kicked: true }),
     ]);
+    expect(shooter.socket.closedWith).toBe("ip_banned");
 
     // a clean record carries nothing; bots never do
     const other = makeHuman(game, v2.create(10, 10));
@@ -373,7 +375,8 @@ test("Anti-cheat: someone who scored high in an earlier match starts this one wi
 
 test("Anti-cheat memory: kept by account and by address for half an hour, kicks add up", () => {
     let now = 0;
-    const memory = new AntiCheatMemory(30 * 60 * 1000, () => now);
+    // (kicks without bans here: see the next test for those)
+    const memory = new AntiCheatMemory(30 * 60 * 1000, () => now, []);
     memory.record({ userId: "acct", ip: "1.2.3.4", score: 60, kicked: false });
     memory.record({ userId: "acct", ip: "1.2.3.4", score: 40, kicked: true });
     expect(memory.priorFor("acct", "9.9.9.9")).toEqual({ score: 60, kicks: 1 });
@@ -399,4 +402,62 @@ test("Anti-cheat: one stray touch packet doesn't make a mouse player count as mo
     shooter.player.isMobile = true;
     sendInput(game, shooter.socket, { toMouseDir: v2.create(1, 0), toMouseLen: 10 });
     expect(suspect().mobile).toBe(true);
+});
+
+test("Anti-cheat bans: a kick bans the account and address, longer each time, and the server refuses them", () => {
+    let now = 0;
+    const hour = 60 * 60 * 1000;
+    const memory = new AntiCheatMemory(30 * 60 * 1000, () => now, [24, 24 * 7, 24 * 30]);
+    const cheater = { userId: "acct", ip: "1.2.3.4" };
+    // a high score alone isn't a ban
+    expect(memory.record({ ...cheater, score: 70, kicked: false })).toBeUndefined();
+    expect(memory.banFor("acct", "1.2.3.4")).toBeUndefined();
+
+    const first = memory.record({ ...cheater, score: 110, kicked: true })!;
+    expect(first.hours).toBe(24);
+    expect(new Date(first.expiresIn).getTime()).toBe(now + 24 * hour);
+    // by account from anywhere, by address logged out; a team with them in it is refused too
+    expect(memory.banFor("acct", "5.5.5.5")).toMatchObject({ permanent: false, reason: AntiCheatSettings.ban.reason });
+    expect(memory.banFor(null, "1.2.3.4")).toBeDefined();
+    expect(memory.banForAny([{ userId: null, ip: "9.9.9.9" }, { userId: "acct", ip: "8.8.8.8" }])).toBeDefined();
+    expect(memory.banForAny([{ userId: "friend", ip: "9.9.9.9" }])).toBeUndefined();
+
+    // over after a day; caught again soon after: a week, then a month
+    now += 24 * hour + 1;
+    expect(memory.banFor("acct", "1.2.3.4")).toBeUndefined();
+    expect(memory.record({ ...cheater, score: 105, kicked: true })!.hours).toBe(24 * 7);
+    now += 24 * 7 * hour + 1;
+    expect(memory.record({ ...cheater, score: 105, kicked: true })!.hours).toBe(24 * 30);
+    expect(memory.record({ ...cheater, score: 105, kicked: true })!.hours).toBe(24 * 30);
+    // and in their next match (after the ban) they start well up
+    now += 24 * 30 * hour + 1;
+    expect(memory.banFor("acct", "1.2.3.4")).toBeUndefined();
+    expect(memory.priorFor("acct", "1.2.3.4")).toEqual({ score: 110, kicks: 4 });
+
+    // with bans off (ANTICHEAT_ACTION=kick or log) kicks don't ban
+    const noBans = new AntiCheatMemory(30 * 60 * 1000, () => now, []);
+    expect(noBans.record({ ...cheater, score: 110, kicked: true })).toBeUndefined();
+    expect(noBans.banFor("acct", "1.2.3.4")).toBeUndefined();
+});
+
+test("Anti-cheat: \"log\" only reports, \"kick\" kicks without a ban, a message flood never bans", () => {
+    const before = AntiCheatSettings.action;
+    try {
+        for (const action of ["log", "kick"] as const) {
+            AntiCheatSettings.action = action;
+            const { game, shooter } = duel();
+            for (let i = 0; i < 6; i++) game.antiCheat.flag(shooter.player, "macro", 20, "test");
+            expect(shooter.socket.closedWith).toBe(action === "log" ? undefined : "invalid_packet");
+        }
+    } finally {
+        AntiCheatSettings.action = before;
+    }
+    // lag spikes dropping inputs: reported, never scored
+    const { game, shooter } = duel();
+    for (let i = 0; i < 1000; i++) {
+        sendInput(game, shooter.socket, { toMouseDir: v2.create(1, 0), toMouseLen: 5 + (i % 2) });
+    }
+    expect(score(game, shooter.player, "flood")).toBeGreaterThan(0);
+    expect(score(game, shooter.player)).toBe(0);
+    expect(shooter.socket.closedWith).toBeUndefined();
 });

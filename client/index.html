@@ -1203,7 +1203,7 @@
                                     </label>
                                     <label
                                         id="paramedic-role-option"
-                                        title="Opt in to the draw for your team's Paramedic in 50v50 and 25v25v25v25: it goes to someone picked at random from everyone who ticked this, plus the bots. Carry downed teammates to safety with H (they take no damage except bleeding and gas), and revived teammates get up with 50 health and 25 adrenaline. Your second slot is a P30L that can't be dropped; you have Windwalk. Also turns on the Lone Nukr: when you're one of your side's last two, one of you can become the Nukr (endless explosives and a USAS-12) instead of both being Lone Survivr. In bot matches this counts for the bots too."
+                                        title="Opt in to the draw for your team's Paramedic in 50v50 and 25v25v25v25: it goes to someone picked at random from everyone who ticked this, plus the bots if anyone in the match ticked it. Nobody ticks it, no Paramedic. Carry downed teammates to safety with H (they take no damage except bleeding and gas), and revived teammates get up with 50 health and 25 adrenaline. Your second slot is a P30L that can't be dropped; you have Windwalk. Also turns on the Lone Nukr: when you're one of your side's last two, one of you can become the Nukr (endless explosives and a USAS-12) instead of both being Lone Survivr. In bot matches this counts for the bots too."
                                     >
                                         <input type="checkbox" id="paramedic-role-checkbox" />
                                         <span>Paramedic + Nukr</span>
@@ -1286,6 +1286,13 @@
                                     <div id="bot-count-warning" class="bot-match-warning" style="display: none">
                                         Warning: more than 200 bots may cause lag
                                     </div>
+                                    <label
+                                        id="prob-bots-option"
+                                        title="A second kind of bot. They loot and move around like the usual bots, but how they fight is rolled from set chances: going in with melee, running, dodging, pushing a reload, ambushes, and the odd mistake or silly moment. They aim a moment behind you (300 ms at level 1, 150 ms at 5, 10 ms at 10) and about 3 shots in 4 aim true. Higher levels make fewer mistakes and play smarter more often."
+                                    >
+                                        <input type="checkbox" id="prob-bots-checkbox" />
+                                        <span>Probability Bots</span>
+                                    </label>
                                     <a
                                         class="btn-darken menu-option"
                                         id="btn-custom-bots"
@@ -1443,7 +1450,7 @@
                                     <p class="help-role"><span class="help-action">Grenadier</span>: Flak Jacket (much less damage from explosions, carry more grenades), MIRV grenades, a Saiga and a katana.</p>
                                     <p class="help-role"><span class="help-action">Medic</span>: Mass Medicate (your healing items and revives also heal everyone nearby), Revivify (revive yourself when downed), smoke grenades and a bonesaw.</p>
                                     <p class="help-role"><span class="help-action">Bugler</span>: Inspiration (your bugle call gives nearby allies a burst of speed) and Last Breath (allies near you get bloodlust when you die).</p>
-                                    <p class="help-role"><span class="help-action">Paramedic</span>: Opt-in: tick <b>Paramedic + Nukr</b> on the home page to be in the draw. Each team's paramedic is picked at random from everyone who ticked it, plus the bots. Press H to carry up to two downed teammates; while carried they only take bleed and gas damage. You can revive while carrying. Trauma Care: teammates you revive get up with 50 health and 25 adrenaline. Windwalk, and a P30L that can't be dropped.</p>
+                                    <p class="help-role"><span class="help-action">Paramedic</span>: Opt-in: tick <b>Paramedic + Nukr</b> on the home page to be in the draw. Each team's paramedic is picked at random from everyone who ticked it, plus the bots. If nobody in the match ticked it, there's no paramedic (not even a bot). Press H to carry up to two downed teammates; while carried they only take bleed and gas damage. You can revive while carrying. Trauma Care: teammates you revive get up with 50 health and 25 adrenaline. Windwalk, and a P30L that can't be dropped.</p>
                                     <p class="help-role"><span class="help-action">Lone Survivr</span>: When only two players on a side are left standing, both get full health and adrenaline, Cast Ironskin, Takedown, two more random perks and an M249 or PKP.</p>
                                     <p class="help-role"><span class="help-action">Lone Nukr</span>: Opt-in: tick <b>Paramedic + Nukr</b> on the home page. One of your side's last two then becomes the Nukr instead of a second Lone Survivr (a Grenadier first, otherwise picked at random from those who ticked it, plus bots). Takedown, Flak Jacket, Hyperfragmentation, Fabricate, Windwalk and a USAS-12: explosives that never run out and shake everyone's screen, but no Cast Ironskin. Their blasts get through a Lone Survivr's Ironskin better.</p>
                                     <p>
@@ -2374,6 +2381,21 @@
                             <label>
                                 <span>Bot level</span>
                                 <select id="host-bot-level"></select>
+                            </label>
+                            <label
+                                class="custom-bots-toggle"
+                                id="host-custom-row"
+                                title="Your Custom Bots (home page) join the match too, named and at their own levels, on the sides you gave them (with you, against you, or in their own squads). They count towards the bot number"
+                            >
+                                <input type="checkbox" id="host-custom" />
+                                <span>My custom bots <span id="host-custom-count"></span></span>
+                            </label>
+                            <label
+                                class="custom-bots-toggle"
+                                title="Probability bots: they fight by set chances instead of the usual bot logic (see the box on the home page)"
+                            >
+                                <input type="checkbox" id="host-prob" />
+                                <span>Probability bots</span>
                             </label>
                             <label
                                 class="custom-bots-toggle"

@@ -227,9 +227,38 @@ test("Paramedic promotion: nobody who didn't opt in, even with no bots", () => {
     expect(b.role).toBe("paramedic");
 });
 
+test("Paramedic promotion: no paramedic at all, not even a bot, when nobody ticked the box", () => {
+    const game = createGame(TeamMode.Squad, "test_faction");
+    const team = game.playerBarn.teams[0];
+    const person = game.playerBarn.addTestPlayer({ team });
+    const bots = [0, 1, 2].map(() => {
+        const b = game.playerBarn.addTestPlayer({ team });
+        b.bot = true;
+        return b;
+    });
+    scheduleParamedic(game);
+    expect([person, ...bots].filter((p) => p.role === "paramedic")).toHaveLength(0);
+});
+
+test("Paramedic promotion: someone on another team ticking the box puts the bots in the draw", () => {
+    const game = createGame(TeamMode.Squad, "test_faction");
+    const [red, blue] = game.playerBarn.teams;
+    const person = game.playerBarn.addTestPlayer({ team: blue });
+    person.paramedicRole = true;
+    const bots = [0, 1, 2].map(() => {
+        const b = game.playerBarn.addTestPlayer({ team: red });
+        b.bot = true;
+        return b;
+    });
+    scheduleParamedic(game);
+    expect(bots.filter((p) => p.role === "paramedic")).toHaveLength(1);
+});
+
 test("Paramedic promotion: two bots per team in big bot matches", () => {
     const game = createGame(TeamMode.Squad, "test_faction");
     const team = game.playerBarn.teams[0];
+    // (someone in the match ticked the box: see the test above)
+    game.playerBarn.addTestPlayer({ team: game.playerBarn.teams[1] }).paramedicRole = true;
     const bots = [0, 1, 2, 3].map(() => {
         const b = game.playerBarn.addTestPlayer({ team });
         b.bot = true;

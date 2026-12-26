@@ -183,6 +183,10 @@ app.post("/api/find_game_v2", validateParams(zFindGameBody), async (c) => {
     });
 
     if ("error" in data) {
+        // banned by the anti-cheat: shown like any other ban
+        if (data.error === "banned" && data.ban) {
+            return c.json<FindGameResponse>({ type: "banned", ...data.ban });
+        }
         return c.json<FindGameResponse>({ type: "error", error: data.error });
     }
 

@@ -61,7 +61,11 @@ export type FindGamePrivateRes =
     | {
         urls: string[];
     }
-    | { error: FindGamePrivateError };
+    | {
+        error: FindGamePrivateError;
+        /** with "banned": the anti-cheat's ban, to show the player */
+        ban?: { reason: string; permanent: boolean; expiresIn: string };
+    };
 
 export type SpectateGamePrivateRes = {
     players: Array<{

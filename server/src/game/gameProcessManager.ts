@@ -4,8 +4,10 @@ import { type MapDefKey, MapDefs } from "../../../shared/defs/mapDefs.ts";
 import type { TeamMode } from "../../../shared/gameConfig.ts";
 import { util } from "../../../shared/utils/util.ts";
 import { Config } from "../config.ts";
+import { apiPrivateRouter } from "../utils/apiRouter.ts";
 import { ServerLogger } from "../utils/logger.ts";
 import { type FindGamePrivateBody, type ServerGameConfig, type SpectateGamePrivateBody } from "../utils/types.ts";
+import { AntiCheatSettings } from "./antiCheat.ts";
 import { AntiCheatMemory } from "./antiCheatMemory.ts";
 import type { SpectateTokenData } from "./game.ts";
 import { type GameData, type ProcessMsg, ProcessMsgType } from "./ipcTypes.ts";
@@ -111,9 +113,11 @@ export class GameProcess {
                     this.state = ProcState.Idle;
                 }
                 break;
-            case ProcessMsgType.AntiCheatRecord:
-                this.manager.antiCheatMemory.record(msg);
+            case ProcessMsgType.AntiCheatRecord: {
+                const ban = this.manager.antiCheatMemory.record(msg);
+                if (ban) this.manager.saveAntiCheatBan(msg.ip, ban.hours);
                 break;
+            }
         }
     }
 
@@ -166,6 +170,32 @@ export class GameProcessManager {
     readonly logger = new ServerLogger("Game Process Manager");
     /** who the anti-cheat scored high lately, so leaving a match doesn't wipe the slate */
     readonly antiCheatMemory = new AntiCheatMemory();
+
+    /**
+     * Saves an anti-cheat ban to the database too, when there is one: it then outlasts a restart, the API server
+     * refuses them before they reach a game server, and moderators see it with their own bans (and can lift it).
+     */
+    saveAntiCheatBan(ip: string, hours: number) {
+        this.logger.warn(`Anti-cheat: banned a player for ${hours} hours`);
+        if (!Config.database.enabled || !ip) return;
+        apiPrivateRouter.moderation.ban_ip
+            .$post({
+                json: {
+                    ips: [ip],
+                    is_encoded: false,
+                    permanent: false,
+                    // (that's whoever last played from the address, which on a shared network may not be them)
+                    ban_associated_account: false,
+                    ip_ban_duration: hours / 24,
+                    ban_reason: AntiCheatSettings.ban.reason,
+                    executor_id: "anti-cheat",
+                },
+            })
+            .then((res) => {
+                if (!res.ok) this.logger.warn(`Anti-cheat: saving a ban failed (${res.status})`);
+            })
+            .catch((err) => this.logger.warn("Anti-cheat: saving a ban failed:", err));
+    }
 
     private readonly _freePorts: number[] = [];
 

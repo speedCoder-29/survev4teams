@@ -49,6 +49,7 @@ export type FindGameError =
     | "rate_limited";
 
 export type FindGamePrivateError =
+    | "banned"
     | "find_game_failed"
     | "full"
     | "invalid_protocol"

@@ -219,11 +219,17 @@ export class Application {
                 this.config,
                 () => this.setConfigFromDOM(),
                 (joinToken) => this.joinGame({ urls: [`${HOSTED_URL_PREFIX}game`], joinToken }),
+                () => cleanCustomBots(this.config.get("customBots")),
             );
             const buffedRoles = $<HTMLInputElement>("#buffed-roles-checkbox");
             buffedRoles.prop("checked", !!this.config.get("buffedRoles"));
             buffedRoles.on("change", () => {
                 this.config.set("buffedRoles", buffedRoles.prop("checked"));
+            });
+            const probBots = $<HTMLInputElement>("#prob-bots-checkbox");
+            probBots.prop("checked", !!this.config.get("probabilityBots"));
+            probBots.on("change", () => {
+                this.config.set("probabilityBots", probBots.prop("checked"));
             });
             const paramedicRole = $<HTMLInputElement>("#paramedic-role-checkbox");
             paramedicRole.prop("checked", !!this.config.get("paramedicRole"));
@@ -841,7 +847,17 @@ export class Application {
         const levels = useLevelBoxes ? this.levelCounts() : undefined;
         const botLevel = useLevelBoxes ? BALANCED_BOT_LEVEL : this.config.get("botLevel")!;
         this.joinGame({
-            urls: [makeOfflineUrl(teamMode, mapName, botCount, botLevel, this.customBots(), levels)],
+            urls: [
+                makeOfflineUrl(
+                    teamMode,
+                    mapName,
+                    botCount,
+                    botLevel,
+                    this.customBots(),
+                    levels,
+                    !!this.config.get("probabilityBots"),
+                ),
+            ],
             joinToken: `offline-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         });
     }

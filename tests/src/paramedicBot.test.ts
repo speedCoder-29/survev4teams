@@ -104,6 +104,9 @@ test("Paramedic bot runs a long way to a teammate downed under fire and carries 
     place(patient, cx, cy);
     place(backup, cx - 75, cy + 6);
     place(enemy, cx + 16, cy);
+    // a teammate far away, so the match can't end (and stop ticking) early
+    const enemyMate = game.playerBarn.addTestPlayer({ team: game.playerBarn.teams[1] });
+    place(enemyMate, cx + 150, cy + 150);
     paramedic.promoteToRole("paramedic");
     patient.damage({ amount: 999, damageType: GameConfig.DamageType.Airdrop, dir: v2.create(1, 0) });
     expect(patient.downed).toBeTruthy();
@@ -111,7 +114,12 @@ test("Paramedic bot runs a long way to a teammate downed under fire and carries 
     const dt = 1 / 30;
     let carried = false;
     for (let t = 0; t < 40 && patient.downed && !patient.dead; t += dt) {
-        place(enemy, cx + 16, cy);
+        // the enemy stays on them as they crawl (without this, crawling towards help sometimes got them out of danger
+        // before the paramedic arrived, and it then rightly revived them where they lay: a flaky test). Once they're
+        // carried it stays put, or the paramedic could never get them clear
+        if (!patient.carriedBy) place(enemy, patient.pos.x + 16, patient.pos.y);
+        // and can't be shot down: with the threat gone, the backup rightly revives them where they lie
+        enemy.health = 100;
         bots.update(dt);
         game.update(dt);
         if (patient.carriedBy === paramedic) carried = true;

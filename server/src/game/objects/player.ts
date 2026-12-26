@@ -336,16 +336,18 @@ export class PlayerBarn {
 
                 const fullAliveContext = this.game.modeManager.getAlivePlayersContext();
                 // opt-in roles (paramedic) only go to people who turned them on and to bots, picked at random
-                // from all of them (see below)
+                // from all of them (see below). Bots only if a person in the match turned it on: nobody ticked the
+                // box, nobody is the paramedic
                 const optIn = !!GameObjectDefs.typeToDefSafe(scheduledRole.role)
                     && GameObjectDefs.typeToDef(scheduledRole.role, "role").optIn;
+                const anyoneWants = optIn && this.players.some((p) => !p.bot && p.wantsRole(scheduledRole.role));
                 // every bot that joined, alive or not
                 const botCount = optIn ? this.players.filter((p) => p.bot).length : 0;
                 for (let i = 0; i < fullAliveContext.length; i++) {
                     const promotablePlayers = fullAliveContext[i].filter(
                         (p) =>
                             !p.disconnected && !p.downed && !p.role
-                            && (!optIn || p.wantsRole(scheduledRole.role) || p.bot),
+                            && (!optIn || p.wantsRole(scheduledRole.role) || (p.bot && anyoneWants)),
                     );
                     if (promotablePlayers.length == 0) continue;
 

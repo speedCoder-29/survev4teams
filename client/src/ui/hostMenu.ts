@@ -18,6 +18,7 @@ import {
     TEAM_SIZES,
     teamSizePickable,
 } from "../offline/offlineModes.ts";
+import type { CustomBot } from "../offline/workerConnection.ts";
 import { MenuModal } from "./menuModal.ts";
 
 const ERRORS: Record<string, string> = {
@@ -54,6 +55,8 @@ export class HostMenu {
         private refreshName: () => void,
         /** into the match, with the join token the host handed out */
         private joinGame: (joinToken: string) => void,
+        /** the Custom Bots list from the home page */
+        private customBots: () => CustomBot[] = () => [],
     ) {
         this.modal.skipFade = true;
         this.initControls();
@@ -97,10 +100,15 @@ export class HostMenu {
     }
 
     private host() {
-        const s = new HostSession(() => this.name(), this.config.get("hostSettings") ?? {}, (token) => {
-            this.modal.hide();
-            this.joinGame(token);
-        });
+        const s = new HostSession(
+            () => this.name(),
+            this.config.get("hostSettings") ?? {},
+            (token) => {
+                this.modal.hide();
+                this.joinGame(token);
+            },
+            this.customBots,
+        );
         s.onChange = () => this.onSessionChange();
         setSession(s);
         this.joining = false;
@@ -180,6 +188,8 @@ export class HostMenu {
         level.on("change", () => host()?.setSettings({ botLevel: Number(level.val()) }));
         $("#host-bots").on("change", () => host()?.setSettings({ bots: Number($("#host-bots").val()) }));
         $("#host-fill").on("change", () => host()?.setSettings({ fillSquads: $("#host-fill").prop("checked") }));
+        $("#host-custom").on("change", () => host()?.setSettings({ customBots: $("#host-custom").prop("checked") }));
+        $("#host-prob").on("change", () => host()?.setSettings({ probability: $("#host-prob").prop("checked") }));
         // typing mustn't set off menu hotkeys
         $("#modal-host-game input").on("keydown", (e) => e.stopPropagation());
         $("#host-join-code").on("keydown", (e) => {
@@ -267,13 +277,21 @@ export class HostMenu {
             keep("#host-bots", `${set.bots}`);
             keep("#host-bot-level", `${set.botLevel}`);
             $("#host-fill").prop("checked", set.fillSquads);
+            $("#host-custom").prop("checked", set.customBots);
+            $("#host-prob").prop("checked", set.probability);
+            const own = this.customBots().length;
+            $("#host-custom-count").text(own ? `(${own})` : "(none yet)");
             // (only squads in duo/squad matches have empty seats of their own to fill)
             $("#host-fill-row").toggle(choices.length > 0 && !choices.some((c) => c.label === "Red"));
             $("#host-settings select, #host-settings input").prop("disabled", lobby.running);
         } else {
             $("#host-summary").text(
                 `${mode.label}  ·  ${
-                    set.bots ? `${set.bots} bots (${levelLabel(set.botLevel).toLowerCase()})` : "no bots"
+                    set.bots
+                        ? `${set.bots} ${set.probability ? "probability " : ""}bots (${
+                            levelLabel(set.botLevel).toLowerCase()
+                        })`
+                        : "no bots"
                 }`,
             );
         }

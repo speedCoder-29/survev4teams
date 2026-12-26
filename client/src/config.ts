@@ -139,6 +139,8 @@ const defaultConfig = {
     /** bots with names (and levels) the player picked; level 0 = one of the levels from the boxes */
     customBots: [] as Array<{ name: string; level: number; team?: number }>,
     customBotsOn: true,
+    /** offline bot matches use the probability bots (see client/src/offline/probabilityBots.ts) */
+    probabilityBots: false,
 
     /** the last settings used to host a game (see host/hostSession.ts) */
     hostSettings: {} as { modeIdx?: number; bots?: number; botLevel?: number; fillSquads?: boolean },

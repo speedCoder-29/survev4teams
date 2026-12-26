@@ -300,6 +300,7 @@ class Room {
             const errMap: Partial<Record<FindGamePrivateError, TeamMenuErrorType>> = {
                 full: "find_game_full",
                 invalid_protocol: "find_game_invalid_protocol",
+                banned: "banned",
             };
 
             this.data.lastError = errMap[res.error] || "find_game_error";

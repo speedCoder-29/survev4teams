@@ -22,9 +22,11 @@
  *
  * Every check adds to a per-player suspicion score that slowly decays, so one lucky moment fades away
  * but a pattern builds up. Crossing `reportScore` logs the player with the evidence (and posts it to
- * ANTICHEAT_WEBHOOK_URL if set). Crossing `kickScore` disconnects them, but only when
- * ANTICHEAT_ACTION=kick, because aim heuristics can never be 100% certain. Packet floods are the one
- * exception: they're kicked straight away since they're an attack on the server, not a judgement call.
+ * ANTICHEAT_WEBHOOK_URL if set). Crossing `kickScore` takes several strong findings; by default it then
+ * kicks them and bans their account and address (`ban.hours`: a day, then a week, then a month). The
+ * game server keeps the bans (antiCheatMemory.ts) and refuses banned players a match; with a database
+ * they're saved there too, so they outlast a restart and show up with the moderators' own bans.
+ * Packet floods are kicked straight away (an attack on the server, not a judgement call) but not banned.
  *
  * Leaving doesn't wipe the slate: once someone's score gets high, the game server remembers their account
  * and address for a while (antiCheatMemory.ts), and their next match starts with part of it as a floor
@@ -37,7 +39,8 @@
  * Environment variables (all optional):
  *  ANTICHEAT_ENABLED=false     turn everything off
  *  (it's also off wherever `debug.allowEditMsg` is on, i.e. dev servers and offline bot matches)
- *  ANTICHEAT_ACTION=kick       kick players whose score reaches kickScore (default: only report them)
+ *  ANTICHEAT_ACTION=ban        (default) kick and ban players whose score reaches kickScore
+ *  ANTICHEAT_ACTION=kick       only kick them; =log only reports them
  *  ANTICHEAT_WEBHOOK_URL=...   Discord webhook for reports
  */
 
@@ -72,8 +75,14 @@ export type AntiCheatCategory = "packets" | "flood" | "aimlock" | "snap" | "trig
 
 export const AntiCheatSettings = {
     enabled: env.ANTICHEAT_ENABLED !== "false",
-    /** "log" only reports players, "kick" also disconnects them once they reach kickScore */
-    action: (env.ANTICHEAT_ACTION === "kick" ? "kick" : "log") as "log" | "kick",
+    /**
+     * What happens once a player reaches kickScore: "ban" (the default) kicks them and keeps them out for a
+     * while (see `ban`), "kick" only disconnects them, "log" only reports them
+     */
+    action: (env.ANTICHEAT_ACTION === "log" || env.ANTICHEAT_ACTION === "kick" ? env.ANTICHEAT_ACTION : "ban") as
+        | "log"
+        | "kick"
+        | "ban",
     webhookUrl: env.ANTICHEAT_WEBHOOK_URL ?? "",
 
     reportScore: 50,
@@ -164,6 +173,11 @@ export const AntiCheatSettings = {
         /** shots on target, and how many of them fired mid-spin get flagged */
         window: 20,
         flagCount: 6,
+    },
+    ban: {
+        /** how long (hours) for the first ban, the second, and every one after (kicks remembered meanwhile) */
+        hours: [24, 24 * 7, 24 * 30],
+        reason: "Cheating (detected automatically)",
     },
     /** what a player's next match starts with, after a high score in this one */
     repeat: {
@@ -967,7 +981,9 @@ export class AntiCheat {
 
     flag(player: Player, category: AntiCheatCategory, amount: number, detail: string) {
         const s = this.suspect(player);
-        s.score += amount;
+        // (floods are in the report but not the score: they're the network as often as a cheat, and the
+        // server deals with them itself, so lag can't get anyone banned)
+        if (category !== "flood") s.score += amount;
         s.reasons[category] = (s.reasons[category] ?? 0) + amount;
         s.evidence.push(`[${category}] ${detail}`);
         if (s.evidence.length > 12) s.evidence.shift();
@@ -981,11 +997,12 @@ export class AntiCheat {
 
         if (
             !s.kicked
-            && AntiCheatSettings.action === "kick"
+            && AntiCheatSettings.action !== "log"
             && s.score >= AntiCheatSettings.kickScore
         ) {
-            this.report(player, s, "kicked");
-            this.kick(player.client, player, "invalid_packet", category);
+            const ban = AntiCheatSettings.action === "ban";
+            this.report(player, s, ban ? "kicked and banned" : "kicked");
+            this.kick(player.client, player, ban ? "ip_banned" : "invalid_packet", category);
             this.remember(player, s, true);
         } else {
             this.remember(player, s, false);

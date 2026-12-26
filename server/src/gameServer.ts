@@ -60,6 +60,10 @@ class GameServer {
             return { error: "invalid_region" };
         }
 
+        // banned by the anti-cheat (moderators' bans are checked by the API server before this)
+        const ban = this.manager.antiCheatMemory.banForAny(body.playerData);
+        if (ban) return { error: "banned", ban };
+
         const game = await this.manager.findGame({
             region: body.region,
             version: body.version,

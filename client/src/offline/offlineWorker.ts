@@ -10,9 +10,16 @@ import { ClientSocket } from "../../../server/src/game/socket.ts";
 import { type MapDefKey, MapDefs } from "../../../shared/defs/mapDefs.ts";
 import type { TeamMode } from "../../../shared/gameConfig.ts";
 import type { GameWsDisconnectReason } from "../../../shared/types/api.ts";
-import { balancedBotLevel, customPlacer, OfflineBotManager } from "./offlineBots.ts";
+import { type Arrival, arrivalTime, balancedBotLevel, customPlacer, OfflineBotManager } from "./offlineBots.ts";
 import { BALANCED_BOT_LEVEL } from "./offlineModes.ts";
-import type { BotPlan, CustomBot, HostedSetup, OfflineFromWorker, OfflineToWorker } from "./workerConnection.ts";
+import {
+    type BotPlan,
+    CUSTOM_TEAM,
+    type CustomBot,
+    type HostedSetup,
+    type OfflineFromWorker,
+    type OfflineToWorker,
+} from "./workerConnection.ts";
 
 function post(msg: OfflineFromWorker, transfer: Transferable[] = []) {
     (self as unknown as Worker).postMessage(msg, transfer);
@@ -139,32 +146,50 @@ function shutdown() {
     post({ type: "ended" });
 }
 
-/** The page's own person and their bots (offline), or everyone who's in once all have arrived (hosted). */
+/**
+ * The page's own person and their bots (offline), or everyone who's in once all have arrived (hosted). Bots don't all
+ * appear at once: they come in over the first 40 seconds or so, like people joining a match (see queueBots). The
+ * player's own squadmates come with them, and each of the player's numbered squads arrives together.
+ */
 function addBots() {
-    if (!game || botsAdded) return;
+    if (!game || !bots || botsAdded) return;
     botsAdded = true;
     clearTimeout(botsTimer);
     const botsStart = performance.now();
     const human = socket.getUserData()?.player
         ?? [...sockets.values()].find((s) => s.getUserData())?.getUserData()?.player;
     // the home page setting counts for the whole match, not just the human
-    if (bots) bots.buffedRoles = !!human?.buffedRoles;
+    bots.buffedRoles = !!human?.buffedRoles;
     // the player's own bots first (named, and at their own level if they picked one), then the rest
     const matchLevel = () => (balanced ? balancedBotLevel() : botLevel);
     const place = customPlacer(game, human);
+    const parties = new Map<number, Arrival[]>();
     customBots.slice(0, botCount).forEach((c, i) => {
-        if (!game?.canJoin) return;
-        bots?.addBot(c.name, plan?.custom[i] ?? (c.level || matchLevel()), place(c.team));
+        const arrival: Arrival = {
+            name: c.name,
+            level: plan?.custom[i] ?? (c.level || matchLevel()),
+            place: () => place(c.team),
+        };
+        // (with us, or in one of our numbered squads: together. Anywhere else: on their own)
+        const key = c.team === CUSTOM_TEAM.mine || c.team > 0 ? c.team : 1000 + i;
+        parties.set(key, [...(parties.get(key) ?? []), arrival]);
     });
-    if (bots) bots.takenNames = new Set(customBots.map((c) => c.name.toLowerCase()));
+    for (const [key, party] of parties) bots.queueParty(key === CUSTOM_TEAM.mine ? 0 : arrivalTime(), party);
+    bots.takenNames = new Set(customBots.map((c) => c.name.toLowerCase()));
     if (plan) {
         // the level boxes: exactly that many of each level
         const rest = plan.rest.slice();
-        bots?.addBots(rest.length, () => rest.pop() ?? 5);
+        bots.queueBots(rest.length, () => rest.pop() ?? 5);
     } else {
-        bots?.addBots(Math.max(0, botCount - customBots.length), balanced ? balancedBotLevel : undefined);
+        bots.queueBots(Math.max(0, botCount - customBots.length), balanced ? balancedBotLevel : undefined);
     }
-    console.log(`[offline] added ${bots?.bots.length} bots in ${Math.round(performance.now() - botsStart)}ms`);
+    // the ones already there come in now, so they spawn with us
+    bots.admit(0);
+    console.log(
+        `[offline] ${bots.bots.length} bots in, ${bots.arriving} on the way (${
+            Math.round(performance.now() - botsStart)
+        }ms)`,
+    );
 }
 
 /**
@@ -218,7 +243,9 @@ self.onmessage = (e: MessageEvent<OfflineToWorker>) => {
                 mapName: msg.mapName as MapDefKey,
             });
             console.log(
-                `[offline] created ${msg.mapName} game (${msg.botCount} bots, level ${msg.botLevel}) in ${
+                `[offline] created ${msg.mapName} game (${msg.botCount} ${
+                    msg.probability ? "probability " : ""
+                }bots, level ${msg.botLevel}${msg.customBots?.length ? `, ${msg.customBots.length} custom` : ""}) in ${
                     Math.round(performance.now() - createStart)
                 }ms`,
             );
@@ -230,6 +257,7 @@ self.onmessage = (e: MessageEvent<OfflineToWorker>) => {
             game.botFiller = undefined;
             balanced = msg.botLevel === BALANCED_BOT_LEVEL;
             bots = new OfflineBotManager(game, balanced ? 5 : msg.botLevel);
+            bots.probability = !!msg.probability;
 
             hosted = msg.hosted;
             if (hosted) {

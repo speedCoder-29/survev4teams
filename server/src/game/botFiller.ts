@@ -1,4 +1,4 @@
-import { balancedBotLevel, OfflineBotManager } from "../../../client/src/offline/offlineBots.ts";
+import { balancedBotLevel, JOIN_SPREAD, OfflineBotManager } from "../../../client/src/offline/offlineBots.ts";
 import { Config } from "../config.ts";
 import type { Game } from "./game.ts";
 
@@ -8,7 +8,8 @@ const BOT_THINK_HZ = 33;
 /**
  * Fills a multiplayer lobby with bots (for maps with `gameMode.botFill`).
  * Once the first real player has been in the match for `delay` seconds, it
- * tops the match up to `fillTo` players (the map's player limit if unset) with bots. `level` is
+ * tops the match up to `fillTo` players (the map's player limit if unset) with bots, who come in over the
+ * following seconds like people joining, not all at once (while the match still takes players). `level` is
  * either one level for every bot or "balanced" (a spread of levels centred on 5). The bots are the
  * same ones the offline mode uses. If every real player leaves, the match is ended instead of
  * running on for bots alone.
@@ -45,10 +46,13 @@ export class BotFiller {
             if (free <= 0) return false;
             const balanced = this.level === "balanced";
             this.bots = new OfflineBotManager(game, balanced ? 5 : (this.level as number));
-            this.bots.addBots(free, balanced ? balancedBotLevel : undefined);
             // the bot logic tells bots and people apart with this flag (normally only set in debug builds)
-            for (const bot of this.bots.bots) bot.player.bot = true;
-            game.logger.info(`Filled the lobby with ${this.bots.bots.length} bots (${humans} players)`);
+            this.bots.flagBots = true;
+            // (joining closes a minute after the start: everyone's in a little before that)
+            const spread = Math.max(0, Math.min(JOIN_SPREAD, 50 - game.startedTime));
+            this.bots.queueBots(free, balanced ? balancedBotLevel : undefined, spread);
+            this.bots.admit(0);
+            game.logger.info(`Filling the lobby with ${free} bots over ${Math.round(spread)}s (${humans} players)`);
             return false;
         }
 

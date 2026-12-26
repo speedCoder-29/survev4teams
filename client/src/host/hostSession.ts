@@ -7,6 +7,7 @@ import { Connection, ConnectionState } from "../../../shared/net/connection.ts";
 import { BALANCED_BOT_LEVEL, MAX_MATCH_PLAYERS, resolveBotMode, shownBotPick } from "../offline/offlineModes.ts";
 import {
     createGameWorker,
+    type CustomBot,
     type HostedSetup,
     type OfflineFromWorker,
     type OfflineToWorker,
@@ -32,6 +33,10 @@ export interface HostSettings {
     botLevel: number;
     /** squads the host put people in get bots in their empty seats too */
     fillSquads: boolean;
+    /** the host's Custom Bots join too (they count towards `bots`) */
+    customBots: boolean;
+    /** the bots are probability bots (see client/src/offline/probabilityBots.ts) */
+    probability: boolean;
 }
 
 export interface LobbyPlayer {
@@ -83,6 +88,8 @@ export function cleanSettings(s: Partial<HostSettings> | undefined): HostSetting
         bots: Math.min(Math.max(0, Math.floor(Number(s?.bots) || 0)), MAX_MATCH_PLAYERS - 1),
         botLevel: level >= 1 && level <= BALANCED_BOT_LEVEL ? level : BALANCED_BOT_LEVEL,
         fillSquads: s?.fillSquads !== false,
+        customBots: !!s?.customBots,
+        probability: !!s?.probability,
     };
 }
 
@@ -175,6 +182,8 @@ export class HostSession {
         settings: Partial<HostSettings>,
         /** puts the host into the match with this join token */
         private join: (joinToken: string) => void,
+        /** the host's Custom Bots list (home page) */
+        private ownBots: () => CustomBot[] = () => [],
     ) {
         this.settings = cleanSettings(settings);
         const signal = (this.signal = new SignalSocket());
@@ -336,7 +345,10 @@ export class HostSession {
             players.push({ conn: id, joinToken: randomToken(), team: teamOf(g.team) });
         }
         for (const p of players) this.tokens.set(p.conn, p.joinToken);
-        const bots = Math.min(this.settings.bots, MAX_MATCH_PLAYERS - players.length);
+        // the host's own named bots count towards the bot number (and raise it if there are more of them)
+        const room = MAX_MATCH_PLAYERS - players.length;
+        const customBots = this.settings.customBots ? this.ownBots().slice(0, room) : [];
+        const bots = Math.min(Math.max(this.settings.bots, customBots.length), room);
 
         const worker = (this.worker = createGameWorker("survev-hosted-game"));
         worker.onmessage = (e: MessageEvent<OfflineFromWorker>) => this.onWorkerMsg(e.data);
@@ -350,7 +362,8 @@ export class HostSession {
             mapName: mode.mapName,
             botCount: bots,
             botLevel: this.settings.botLevel,
-            customBots: [],
+            customBots,
+            probability: this.settings.probability,
             joinToken: players[0].joinToken,
             hosted: { players, fillSquads: this.settings.fillSquads },
         });

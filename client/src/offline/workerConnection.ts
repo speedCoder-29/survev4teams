@@ -17,6 +17,8 @@ export type OfflineToWorker =
         joinToken: string;
         /** a game hosted for other people (see client/src/host/): who's playing, and on which side */
         hosted?: HostedSetup;
+        /** the bots are probability bots (see probabilityBots.ts) */
+        probability?: boolean;
     }
     // (`conn`: whose messages these are in a hosted game; 0 or left out is the person whose page this is)
     | { type: "data"; data: ArrayBuffer; conn?: number }
@@ -140,8 +142,10 @@ export function makeOfflineUrl(
     botLevel = 5,
     customBots: CustomBot[] = [],
     levelCounts?: number[],
+    probability = false,
 ) {
     const params = new URLSearchParams({ teamMode: `${teamMode}`, map: mapName, level: `${botLevel}` });
+    if (probability) params.set("prob", "1");
     if (botCount > 0) params.set("bots", `${botCount}`);
     if (customBots.length) params.set("custom", JSON.stringify(customBots));
     if (levelCounts?.some((n) => n > 0)) params.set("levels", cleanLevelCounts(levelCounts).join(","));
@@ -224,7 +228,8 @@ export class WorkerConnection extends Connection {
             this.finish(1011, "server_crashed");
         };
 
-        this.post({ type: "create", teamMode, mapName, botCount, botLevel, customBots, plan, joinToken });
+        const probability = params.get("prob") === "1";
+        this.post({ type: "create", teamMode, mapName, botCount, botLevel, customBots, plan, joinToken, probability });
     }
 
     private post(msg: OfflineToWorker, transfer: Transferable[] = []) {
